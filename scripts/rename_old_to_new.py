@@ -17,12 +17,12 @@
   python scripts/rename_old_to_new.py --apply
 """
 from __future__ import annotations
-import argparse, re, sys
+import argparse, os, re, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUTS = ROOT / "outputs"
-OBSIDIAN = Path(r"C:\Users\lxerocc\Documents\Obsidian Vault\公司研究报告")
+OBSIDIAN = Path(os.getenv("OBSIDIAN_REPORT_PATH", "")).expanduser()
 
 # 文件名匹配: 可选前缀 (8 位日期_6 位时间_), 目标, _report.md
 PAT = re.compile(r"^(?P<prefix>(?:\d{8}_\d{6}_)?)(?P<target>.+?)_report\.md$")
@@ -83,6 +83,9 @@ def main():
     ap.add_argument("--apply", action="store_true", help="真正改名 (默认只 dry-run)")
     args = ap.parse_args()
 
+    if not os.getenv("OBSIDIAN_REPORT_PATH", "").strip():
+        print("请先设置 OBSIDIAN_REPORT_PATH 后再运行此脚本")
+        return 1
     mode = "APPLY" if args.apply else "DRY-RUN"
     print(f"=== 模式: {mode} ===\n")
 

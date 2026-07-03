@@ -12,12 +12,12 @@
 默认 --dry-run, --apply 真正改名.
 """
 from __future__ import annotations
-import argparse, re, sys
+import argparse, os, re, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUTS = ROOT / "outputs"
-OBSIDIAN = Path(r"C:\Users\lxerocc\Documents\Obsidian Vault\公司研究报告")
+OBSIDIAN = Path(os.getenv("OBSIDIAN_REPORT_PATH", "")).expanduser()
 
 # 已是目标格式: 不含空格 (除文件后缀前那种情况) 的 .md
 TARGET_OK = re.compile(r"^[^\s]+\.md$")
@@ -85,6 +85,9 @@ def main():
     ap.add_argument("--apply", action="store_true", help="真正改名 (默认 dry-run)")
     args = ap.parse_args()
 
+    if not os.getenv("OBSIDIAN_REPORT_PATH", "").strip():
+        print("请先设置 OBSIDIAN_REPORT_PATH 后再运行此脚本")
+        return 1
     print(f"=== 模式: {'APPLY' if args.apply else 'DRY-RUN'} ===\n")
 
     print(f"[1] outputs/  ({OUTPUTS})")

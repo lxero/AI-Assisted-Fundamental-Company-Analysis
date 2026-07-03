@@ -7,10 +7,10 @@
 默认 --dry-run, --apply 真正改名.
 """
 from __future__ import annotations
-import argparse, re, sys
+import argparse, os, re, sys
 from pathlib import Path
 
-OBSIDIAN = Path(r"C:\Users\lxerocc\Documents\Obsidian Vault\公司研究报告")
+OBSIDIAN = Path(os.getenv("OBSIDIAN_REPORT_PATH", "")).expanduser()
 
 # 旧命名: 8 位日期 _ 6 位时间 _ <剩余>.md
 OLD = re.compile(r"^(?P<date>\d{8})_(?P<time>\d{6})_(?P<rest>.+)\.md$")
@@ -30,6 +30,9 @@ def main():
     ap.add_argument("--apply", action="store_true", help="真正改名 (默认 dry-run)")
     args = ap.parse_args()
 
+    if not os.getenv("OBSIDIAN_REPORT_PATH", "").strip():
+        print("请先设置 OBSIDIAN_REPORT_PATH 后再运行此脚本")
+        return 1
     if not OBSIDIAN.exists():
         print(f"目录不存在: {OBSIDIAN}")
         return 1

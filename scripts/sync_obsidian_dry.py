@@ -1,16 +1,20 @@
 """扫描 outputs/ 与 Obsidian 库, 报告将要同步的清单 (干跑, 不动文件)."""
 from __future__ import annotations
+import os
 import re, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUTS = ROOT / "outputs"
-OBSIDIAN = Path(r"C:\Users\lxerocc\Documents\Obsidian Vault\公司研究报告")
+OBSIDIAN = Path(os.getenv("OBSIDIAN_REPORT_PATH", "")).expanduser()
 
 TS = re.compile(r"^(.+?)_(\d{8})_(\d{6})$")
 
 
 def main():
+    if not os.getenv("OBSIDIAN_REPORT_PATH", "").strip():
+        print("请先设置 OBSIDIAN_REPORT_PATH 后再运行此脚本")
+        return 1
     if not OBSIDIAN.exists():
         print(f"Obsidian 目录不存在: {OBSIDIAN}")
         return 1

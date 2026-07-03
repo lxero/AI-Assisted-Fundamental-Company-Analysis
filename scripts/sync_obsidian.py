@@ -1,25 +1,23 @@
 """执行 outputs/ -> Obsidian 库同步: 先删 Obsidian 库现有 .md, 再复制新报告."""
 from __future__ import annotations
+import os
 import re, shutil, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUTS = ROOT / "outputs"
-OBSIDIAN = Path(r"C:\Users\lxerocc\Documents\Obsidian Vault\公司研究报告")
+OBSIDIAN = Path(os.getenv("OBSIDIAN_REPORT_PATH", "")).expanduser()
 
 TS = re.compile(r"^(.+?)_(\d{8})_(\d{6})$")
 
 
 def main():
+    if not os.getenv("OBSIDIAN_REPORT_PATH", "").strip():
+        print("请先设置 OBSIDIAN_REPORT_PATH 后再运行此脚本")
+        return 1
     if not OBSIDIAN.exists():
         print(f"Obsidian 目录不存在: {OBSIDIAN}")
         return 1
-
-    # 安全检查: 只允许在预期路径下操作
-    expected = Path(r"C:\Users\lxerocc\Documents\Obsidian Vault\公司研究报告")
-    if OBSIDIAN.resolve() != expected.resolve():
-        print(f"[安全] 拒绝在非预期路径下操作: {OBSIDIAN}")
-        return 2
 
     # 1) 删除现有 .md
     old_files = sorted(OBSIDIAN.glob("*.md"))
