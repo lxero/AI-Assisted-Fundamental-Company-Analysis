@@ -1,0 +1,56 @@
+# 环境/密钥
+.env
+.env.local
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.egg-info/
+.venv/
+venv/
+env/
+.python-version
+
+# 测试/缓存
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# IDE
+.idea/
+*.swp
+*.swo
+
+# 产物
+outputs/*
+patch.txt
+
+# 日志
+*.log
+
+# 临时审计脚本（带下划线前缀）
+_audit_*.py
+_chk_*.py
+_dump_*.py
+_recover_*.py
+_scan_*.py
+_fix_*.py
+_test_*.py
+_inspect_*.py
+_read_*.py
+_verify_*.py
+_smoke.py
+_final_*.py
+_topcjk.py
+_search.py
+
+# OS
+.DS_Store
+Thumbs.db
+
+# 手动财务数据（用户私有，不入库）
+data/manual/*
+
+build/
