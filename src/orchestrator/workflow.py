@@ -170,6 +170,17 @@ def _build_run_meta(llm: LLMClient, target: str, context: str, total: float, *, 
 
 def run_pipeline(target: str, context: str = "", model: str | None = None, max_workers: int = 4, progress_cb=None, provider: str | None = None, pause_flag=None, initial_results: dict | None = None, run_metadata: dict[str, Any] | None = None) -> dict[str, Any]:
     llm = LLMClient(model=model, provider=provider)
+
+    # 网络搜索增强: 补充主营业务/产品信息 (仅首次运行, resume 时跳过)
+    if not initial_results:
+        try:
+            from src.data.web_enrich import enrich_with_web_search
+            search_text = enrich_with_web_search(target, context)
+            if search_text:
+                context = (context + "\n\n" + search_text) if context else search_text
+                console.print(f"[dim][数据] 网络搜索增强已附加 ({len(search_text)} 字符)[/]")
+        except Exception as e:
+            console.print(f"[dim][数据] 网络搜索增强失败 (已跳过): {e}[/]")
     # 支持从已完成的 skill 结果恢复 (resume): initial_results 里的 skill 会被跳过
     results: dict[str, Any] = dict(initial_results) if initial_results else {}
     _done_names = {k for k in results.keys() if not k.startswith("_")}

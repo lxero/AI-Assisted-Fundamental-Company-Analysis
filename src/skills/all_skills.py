@@ -6,6 +6,7 @@ None = 全量 context; [] = 不要 context; 字符串列表 = 只保留标题命
 context 中典型章节 (由 src/data/akshare_tool.py + extras.py 生成):
   - "基础信息" / "近期行情" / "主要股东" / "关键财务指标"
   - "估值历史分位" / "财务体检" / "成长性分析" / "管理层与治理"
+  - "网络搜索补充信息" (由 web_enrich.py 生成, 含主营业务构成 + Bing 搜索摘要)
 """
 from src.skills.base import Skill
 
@@ -15,38 +16,38 @@ from src.skills.base import Skill
 class CausalSkill(Skill):
     name = "causal"
     prompt_file = "causal.md"
-    context_sections = ["基础信息", "近期行情", "关键财务指标", "财务体检", "成长性", "主要股东", "行业分析参考"]
+    context_sections = ["基础信息", "近期行情", "关键财务指标", "财务体检", "成长性", "主要股东", "行业分析参考", "网络搜索补充信息"]
     upstream_lead_chars = 520
 
 
 class CycleSkill(Skill):
     name = "cycle"
     prompt_file = "cycle.md"
-    context_sections = ["基础信息", "近期行情", "行业分析参考"]
+    context_sections = ["基础信息", "近期行情", "行业分析参考", "网络搜索补充信息"]
 
 
 class SupplyDemandSkill(Skill):
     name = "supply_demand"
     prompt_file = "supply_demand.md"
-    context_sections = ["基础信息", "近期行情", "关键财务指标", "成长性", "行业分析参考"]
+    context_sections = ["基础信息", "近期行情", "关键财务指标", "成长性", "行业分析参考", "网络搜索补充信息"]
 
 
 class CustomerSkill(Skill):
     name = "customer"
     prompt_file = "customer.md"
-    context_sections = ["基础信息", "近期行情", "关键财务指标", "行业分析参考"]
+    context_sections = ["基础信息", "近期行情", "关键财务指标", "行业分析参考", "网络搜索补充信息"]
 
 
 class CompetitiveSkill(Skill):
     name = "competitive"
     prompt_file = "competitive.md"
-    context_sections = ["基础信息", "近期行情", "主要股东", "关键财务指标", "行业分析参考"]
+    context_sections = ["基础信息", "近期行情", "主要股东", "关键财务指标", "行业分析参考", "网络搜索补充信息"]
 
 
 class BusinessModelSkill(Skill):
     name = "business_model"
     prompt_file = "business_model.md"
-    context_sections = ["基础信息", "主要股东", "关键财务指标", "财务体检", "成长性", "行业分析参考"]
+    context_sections = ["基础信息", "主要股东", "关键财务指标", "财务体检", "成长性", "行业分析参考", "网络搜索补充信息"]
 
 
 # ---------- 财务/估值型: 需要数据表 ----------
