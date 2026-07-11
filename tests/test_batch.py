@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from src.batch import (
-    TargetSpec, BatchItemResult, MAX_BATCH_SIZE,
+    TargetSpec, BatchItemResult,
     parse_target_line, parse_targets_from_strings,
     run_batch,
 )
@@ -29,10 +29,16 @@ def test_target_spec_display():
     assert TargetSpec(code="", name="贵州茅台").display == "贵州茅台"
 
 
-def test_batch_size_limit(tmp_path):
-    targets = [f"00000{i} 测试{i}" for i in range(MAX_BATCH_SIZE + 1)]
-    with pytest.raises(ValueError, match="最多"):
-        run_batch(targets, outputs_dir=tmp_path, verbose=False)
+def test_batch_accepts_more_than_ten_targets(tmp_path, monkeypatch):
+    targets = [f"00000{i} 测试{i}" for i in range(11)]
+    monkeypatch.setattr(
+        "src.batch.run_single_target",
+        lambda spec, **kwargs: BatchItemResult(spec=spec, ok=True),
+    )
+
+    result = run_batch(targets, outputs_dir=tmp_path, verbose=False)
+
+    assert len(result["successes"]) == 11
 
 
 def test_batch_empty(tmp_path):

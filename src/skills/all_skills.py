@@ -10,42 +10,43 @@ context 中典型章节 (由 src/data/akshare_tool.py + extras.py 生成):
 from src.skills.base import Skill
 
 
-# ---------- 前置桥梁型: 只需基础信息 + 行情 ----------
+# ---------- 前置/综合桥梁型 ----------
 
 class CausalSkill(Skill):
     name = "causal"
     prompt_file = "causal.md"
-    context_sections = ["基础信息", "近期行情"]
+    context_sections = ["基础信息", "近期行情", "关键财务指标", "财务体检", "成长性", "主要股东", "行业分析参考"]
+    upstream_lead_chars = 520
 
 
 class CycleSkill(Skill):
     name = "cycle"
     prompt_file = "cycle.md"
-    context_sections = ["基础信息", "近期行情"]
+    context_sections = ["基础信息", "近期行情", "行业分析参考"]
 
 
 class SupplyDemandSkill(Skill):
     name = "supply_demand"
     prompt_file = "supply_demand.md"
-    context_sections = ["基础信息"]
+    context_sections = ["基础信息", "近期行情", "关键财务指标", "成长性", "行业分析参考"]
 
 
 class CustomerSkill(Skill):
     name = "customer"
     prompt_file = "customer.md"
-    context_sections = ["基础信息"]
+    context_sections = ["基础信息", "近期行情", "关键财务指标", "行业分析参考"]
 
 
 class CompetitiveSkill(Skill):
     name = "competitive"
     prompt_file = "competitive.md"
-    context_sections = ["基础信息", "主要股东"]
+    context_sections = ["基础信息", "近期行情", "主要股东", "关键财务指标", "行业分析参考"]
 
 
 class BusinessModelSkill(Skill):
     name = "business_model"
     prompt_file = "business_model.md"
-    context_sections = ["基础信息", "主要股东"]
+    context_sections = ["基础信息", "主要股东", "关键财务指标", "财务体检", "成长性", "行业分析参考"]
 
 
 # ---------- 财务/估值型: 需要数据表 ----------
@@ -53,7 +54,7 @@ class BusinessModelSkill(Skill):
 class GrowthQualitySkill(Skill):
     name = "growth_quality"
     prompt_file = "growth_quality.md"
-    context_sections = ["基础信息", "关键财务指标", "成长性"]
+    context_sections = ["基础信息", "关键财务指标", "成长性", "行业分析参考"]
 
 
 class FinancialHealthSkill(Skill):
@@ -71,15 +72,15 @@ class ManagementSkill(Skill):
 class PeerComparisonSkill(Skill):
     name = "peer_comparison"
     prompt_file = "peer_comparison.md"
-    context_sections = ["基础信息", "关键财务指标", "估值历史分位"]
+    context_sections = ["基础信息", "关键财务指标", "估值历史分位", "行业分析参考"]
 
 
 class ValuationSkill(Skill):
     name = "valuation"
     prompt_file = "valuation.md"
     context_sections = [
-        "基础信息", "近期行情", "关键财务指标",
-        "估值历史分位", "财务体检",
+        "基础信息", "近期行情", "当前价格", "关键财务指标",
+        "估值历史分位", "财务体检", "成长性", "行业分析参考",
     ]
 
 
@@ -87,7 +88,7 @@ class RiskSkill(Skill):
     name = "risk"
     prompt_file = "risk.md"
     context_sections = [
-        "基础信息", "关键财务指标", "财务体检", "管理层",
+        "基础信息", "关键财务指标", "财务体检", "管理层", "行业分析参考",
     ]
 
 

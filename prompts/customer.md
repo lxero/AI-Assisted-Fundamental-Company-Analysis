@@ -2,6 +2,8 @@
 用 HTML 注释包裹 YAML 风格的机器可读摘要（人读不到，下游模块用）：
 
    <!-- meta
+   data_sufficiency: 充分/部分/不足
+   missing_data: 缺少项；没有则写 无
    confidence: 0.0-1.0 之间的数字
    verdict: 你对本模块结论的简短判断
    key_numbers:
@@ -16,6 +18,13 @@
 
 # 任务
 分析 **{target}** 的核心客户群体：是谁、为何买、买多少、对价格的敏感度、忠诚度。
+
+# 证据与反幻觉硬约束
+- 公司特定、当前时点、数字类结论必须来自下方 `{context}` 或 `{upstream}`；禁止用模型记忆补充客户集中度、复购率、NPS、客单价、价格弹性等具体数字。
+- 若上下文没有提供数据，写「信息不足」或「需核实」，不要编造或给出虚假精确值。
+- 可以做客户需求逻辑推断，但必须标明「逻辑推断」，不能伪装成事实数据。
+- 关键客户数据缺失时，正文说明缺口，并在 meta 的 confidence 中降低置信度。
+- 若 data_sufficiency 为「不足」，confidence 不得高于 0.5；若为「部分」，confidence 不得高于 0.75。
 
 # 输入
 - 分析对象：{target}
@@ -39,7 +48,7 @@ B 端/C 端、地域、规模、消费场景。
 客户基础的稳健度与潜在风险。
 
 # meta 块要求
-- confidence、verdict（如「需求强劲/稳定/疲弱」）、key_numbers（复购率、NPS、客户集中度等）
+- data_sufficiency、missing_data、confidence、verdict（如「需求强劲/稳定/疲弱」）、key_numbers（复购率、NPS、客户集中度等）
 - meta 用 `<!-- meta ... -->` HTML 注释包裹，YAML 风格缩进。
 
 # 最后再次提醒

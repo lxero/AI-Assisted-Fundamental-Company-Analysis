@@ -1,82 +1,138 @@
 # AI 辅助基本面公司分析 Agent
 
-一个 **13 个分析 Skill 并行编排**、**Markdown 形态校验 + 自动重试**、**全中文报告**的投资研究 Agent。
-支持 A 股 / 港股 / 美股, 自动拉取 AkShare 数据, 本地数据兜底, Streamlit Web UI + CLI 双入口。
+一个面向 A 股 / 港股 / 美股的 AI 基本面研究工作流。项目通过 **13 个分析 Skill** 模拟买方研究流程，自动整合 AkShare 数据、本地手动财务数据和用户补充背景，生成全中文 Markdown 研究报告。
+
+当前实现重点：
+
+- **13 Skill / 7 Wave 编排**：按依赖关系拓扑分波，并在每个 wave 内并行执行。
+- **Markdown 输出契约**：LLM 输出 Markdown 正文 + `<!-- meta ... -->` 机器摘要，不再使用运行时 JSON Schema。
+- **反幻觉约束**：缺数据时要求输出「信息不足 / 需核实」，避免编造当前数字、估值和同行指标。
+- **多市场数据**：支持 A 股、港股、美股；不同市场的数据深度不同，A 股覆盖最完整。
+- **四 Provider**：`codex` / `deepseek` / `ark` / `xfyun`，均通过统一 LLMClient 接入。
+- **多入口**：Streamlit Web UI、CLI 单只分析、CLI 批量分析、历史 JSON 重渲染。
+
+> 免责声明：本项目生成内容仅供研究参考，不构成任何投资建议；关键数字和结论应人工复核。
 
 ---
 
-## ✨ 特性
+## ✨ 核心特性
 
-- **13 个分析 Skill**: 因果 / 周期 / 管理层 / 供需 / 竞争 / 消费者 / 商业模式 / 成长质量 / 财务健康 / 同业对比 / 估值 / 风险 / 决策
-- **并行编排**: 拓扑分波 + 线程池并发, 比串行节省约 40-50% 时间
-- **形态校验 + 自动重试**: 每个 Skill 必备小节(如"杜邦"/"现金流"/"安全边际")由 `REQUIRED_SUBSECTIONS` 强校验, 不达标重跑
-- **双数据源**: AkShare 实时财务行情(A/港/美) + `data/manual/` 本地兜底(含 AkShare 自动快照)
-- **三 Provider 切换**: APIKEY-FUN(OpenAI/Codex 中转) / DeepSeek 官方 API / 火山方舟 Ark(豆包/GLM/Kimi/MiniMax 聚合)
-- **全中文输出**: Markdown 报告 + 决策摘要卡片, Obsidian Vault 自动同步
-- **Streamlit Web UI**: 表单 → 进度条 → 报告 Tab; 也可直接 CLI
+- **模块化研究框架**：周期、治理、成长、财务、供需、竞争、客户、商业模式、因果链、同行、估值、风险、决策。
+- **后置综合因果链**：`causal` 不再作为初始假设模块，而是在商业模式、供需、竞争、客户、成长、财务等上游完成后，综合提炼核心因果链。
+- **关键依赖保护**：如果关键上游失败，`valuation` / `risk` / `decision` 会被跳过或降级，避免继续生成高风险结论。
+- **本地数据优先**：人工维护财务数据优先于 AkShare 财务段；AkShare 可作为行情、股东、管理层等非财务补充。
+- **AkShare 自动快照**：当在线数据质量足够时，会保存到本地手动数据目录，供后续复用。
+- **报告自动保存**：输出完整 JSON 和 Markdown 报告，可选同步到 Obsidian Vault。
+- **测试与编码护栏**：包含单元测试、数据质量测试、LLM retry 测试、工作流增强测试和编码检查脚本。
 
 ---
 
-## 🧱 架构
+## 🧱 工作流架构
 
-```
-用户输入 (target + context + provider/model)
+```text
+用户输入 target / code / context / provider / model
         |
         v
-   AkShare 拉取 -> data/manual/ 兜底 -> 拼接成 context
+数据层：AkShare 在线数据 + data/manual 本地兜底 + 用户补充背景
         |
         v
-  Orchestrator (workflow.py, 拓扑分波并行)
-   |- Wave 1: causal · cycle · management            (并行 3)
-   |- Wave 2: supply_demand · competitive · customer (并行 3)
+Orchestrator：13 Skill / 7 Wave 拓扑编排
+   |- Wave 1: cycle · management · growth_quality · financial_health
+   |- Wave 2: supply_demand · competitive · customer
    |- Wave 3: business_model
-   |- Wave 4: growth_quality · financial_health      (并行 2)
-   |- Wave 5: peer_comparison
-   |- Wave 6: valuation
-   |- Wave 7: risk
-   \- Wave 8: decision
+   |- Wave 4: causal · peer_comparison
+   |- Wave 5: valuation
+   |- Wave 6: risk
+   \- Wave 7: decision
         |
         v
-outputs/<target>_<ts>.json      (完整结构化结果)
-outputs/<target>_report.md      (Markdown 报告)
-Obsidian Vault/...              (自动同步, 可选)
+outputs/<target>_<ts>.json      完整结构化结果
+outputs/<target>_report.md      Markdown 研究报告
+Obsidian Vault/...              可选同步副本
 ```
 
-每个 Skill = `prompts/<name>.md`(提示词) + `src/skills/all_skills.py`(类绑定) + `src/skills/base.py` 里 `REQUIRED_SUBSECTIONS` 定义的小节契约。
-LLM 直接产出 Markdown 正文 + 末尾 `<!-- meta ... -->` 注释块, 经形态校验(必备小节 / 最少字数 / meta 字段)后入库, 不通过自动重试。
+每个 Skill = `prompts/<name>.md` 提示词 + `src/skills/all_skills.py` 类绑定 + `src/skills/base.py` 统一调用、形态校验和 meta 解析。
+
+LLM 返回内容包含两部分：
+
+1. 给人读的 Markdown 正文。
+2. 给下游模块和报告摘要使用的 `<!-- meta ... -->` HTML 注释块。
+
+---
+
+## 🧩 Skill 分工
+
+| Skill | 作用 |
+|---|---|
+| `cycle` | 判断行业/公司所处生命周期与景气周期。 |
+| `management` | 分析股东结构、管理层、治理质量和资本配置。 |
+| `growth_quality` | 分析成长速度、成长质量和可持续性。 |
+| `financial_health` | 检查财务健康、现金流质量和资产负债表风险。 |
+| `supply_demand` | 分析行业供需、库存、价格和产能变化。 |
+| `competitive` | 分析竞争格局、护城河和市场地位。 |
+| `customer` | 分析客户群体、需求稳定性、议价权和价格敏感度。 |
+| `business_model` | 分析公司如何赚钱、价值链位置和商业模式质量。 |
+| `causal` | 综合上游结论，提炼核心因果链、传导机制和证伪信号。 |
+| `peer_comparison` | 与同行公司横向比较质量、成长和估值。 |
+| `valuation` | 判断估值水平、安全边际和合理价值区间。 |
+| `risk` | 识别主要风险、证伪条件和监控指标。 |
+| `decision` | 综合所有模块，给出最终评级、仓位、目标价和跟踪条件。 |
+
+简化研究链路：
+
+```text
+基础数据
+  ↓
+周期 / 治理 / 成长 / 财务
+  ↓
+供需 / 竞争 / 客户
+  ↓
+商业模式
+  ↓
+综合因果链 + 同行比较
+  ↓
+估值
+  ↓
+风险
+  ↓
+最终决策
+```
 
 ---
 
 ## 📂 目录结构
 
-```
+```text
 .
 ├─ app.py                       # Streamlit Web UI 入口
 ├─ run_ui.bat                   # Windows 一键启动 UI
-├─ prompts/                     # 13 个 Skill 的 prompt 模板 (.md)
-├─ schemas/                     # v1 遗留 JSON Schema (已弃用, 当前用 Markdown 形态校验)
+├─ prompts/                     # 13 个 Skill 的 Markdown prompt
+├─ prompts/_v1_json_backup/     # v1 JSON Schema prompt 备份，不是当前运行契约
+├─ schemas/                     # v1 遗留 JSON Schema，当前主流程不依赖
 ├─ src/
-│  ├─ main.py                   # CLI 入口
-│  ├─ rerender.py               # 仅根据已有 JSON 重新渲染 Markdown
-│  ├─ llm/client.py             # 双 Provider LLM 客户端 (Codex / DeepSeek)
+│  ├─ main.py                   # CLI 单只分析入口
+│  ├─ batch.py                  # CLI 批量分析入口
+│  ├─ rerender.py               # 根据已有 JSON 重新渲染 Markdown
+│  ├─ cross_report.py           # 批量横向对比报告
+│  ├─ llm/client.py             # 多 Provider LLM 客户端
 │  ├─ skills/
-│  │  ├─ base.py                # Skill 基类 (Markdown 形态校验 + 重试)
-│  │  └─ all_skills.py          # 13 个 Skill 实现
-│  ├─ orchestrator/workflow.py  # 拓扑分波并行编排
+│  │  ├─ base.py                # Skill 基类、prompt 渲染、重试、形态校验
+│  │  └─ all_skills.py          # 13 个 Skill 类定义
+│  ├─ orchestrator/workflow.py  # DAG / Wave 编排、暂停恢复、运行元信息
 │  ├─ data/
-│  │  ├─ akshare_tool.py        # AkShare A/港/美股数据
-│  │  ├─ extras.py              # 行情/财务格式化
-│  │  └─ manual_loader.py       # data/manual/ 本地兜底 + AkShare 自动快照
+│  │  ├─ akshare_tool.py        # A/HK/US 数据拉取和格式化
+│  │  ├─ extras.py              # 估值分位、财务体检、成长性等扩展数据
+│  │  └─ manual_loader.py       # 本地手动数据、质量评估、AkShare 快照
 │  └─ io/
-│     ├─ render.py              # Markdown 渲染 + Obsidian 同步
-│     ├─ md_parser.py           # 解析 LLM Markdown 输出
-│     ├─ meta.py / normalize.py # 元信息提取 / 中文数字归一化
-│     ├─ export_docx.py         # Word 导出 (实验性)
-│     └─ export_pdf.py          # PDF 导出 (实验性, 中文字体待完善)
-├─ data/manual/                 # 本地财务数据兜底目录 (.gitignore)
-├─ outputs/                     # 运行产物 (JSON + Markdown)
+│     ├─ render.py              # Markdown 报告渲染 + Obsidian 同步
+│     ├─ meta.py                # 解析 HTML comment meta
+│     ├─ normalize.py           # 中文数字归一化
+│     ├─ export_docx.py         # Word 导出实验功能
+│     └─ export_pdf.py          # PDF 导出实验功能
+├─ data/manual/                 # 默认本地财务数据目录，可被 MANUAL_DATA_DIR 覆盖
+├─ outputs/                     # 默认输出目录，可被 REPORT_OUTPUT_DIR 覆盖
 ├─ examples/                    # 示例 context
-├─ scripts/check_encoding.py    # 编码检查脚本 (pre-commit 钩子)
+├─ scripts/check_encoding.py    # 编码检查脚本
 ├─ tests/                       # 单元测试
 ├─ requirements.txt
 ├─ .env.example
@@ -87,7 +143,7 @@ LLM 直接产出 Markdown 正文 + 末尾 `<!-- meta ... -->` 注释块, 经形�
 
 ## 🚀 快速开始
 
-### 1. 环境准备
+### 1. 安装依赖
 
 ```powershell
 python -m venv .venv
@@ -95,41 +151,110 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-### 2. 配置 API Key
+### 2. 配置环境变量
 
 ```powershell
 Copy-Item .env.example .env
-# 编辑 .env, 至少填一个 Provider 的 Key:
-#   APIKEY-FUN / Codex 中转: OPENAI_API_KEY (留空会自动回退到 ~/.codex/auth.json)
-#   DeepSeek 官方:           DEEPSEEK_API_KEY
-#   Ark 火山方舟:            ARK_API_KEY
-# 可选: OBSIDIAN_REPORT_PATH 设置后, 报告会自动同步到指定目录
 ```
 
-### 3. 启动方式
+至少配置一个 Provider 的 Key：
 
-**方式 A · Web UI(推荐)**
+```dotenv
+# 默认 provider: codex | deepseek | ark | xfyun
+LLM_PROVIDER=codex
+
+# Codex / OpenAI 中转
+OPENAI_API_KEY=
+OPENAI_BASE_URL=https://api.apikey.fun
+MODEL_REASONING=gpt-5.5
+
+# DeepSeek
+DEEPSEEK_API_KEY=
+DEEPSEEK_MODEL=deepseek-chat
+
+# 火山方舟 Ark
+ARK_API_KEY=
+ARK_MODEL=ark-code-latest
+
+# 讯飞星火 XFYUN
+XFYUN_API_KEY=
+XFYUN_MODEL=xopkimik26
+```
+
+可选配置：
+
+```dotenv
+# 输出目录
+REPORT_OUTPUT_DIR=D:\Data_Report\Research_Report
+
+# 手动财务数据目录
+MANUAL_DATA_DIR=D:\Data_Report\corporate_financial_data
+
+# Obsidian 同步目录，留空则不同步
+OBSIDIAN_REPORT_PATH=
+```
+
+---
+
+## 🖥 使用方式
+
+### 方式 A：Streamlit Web UI
 
 ```powershell
 .\run_ui.bat
-# 或: streamlit run app.py
+# 或
+streamlit run app.py
 ```
 
-浏览器打开 `http://localhost:8501`:
-- 输入 `分析对象`, 支持 `002129 TCL中环` / `贵州茅台` / `600519` 多种格式
-- `高级选项` 可切换模型供应商(APIKEY-FUN / DeepSeek)、模型、并发数
-- 可上传背景信息文件补充 AkShare 拿不到的"软信息"(主营、管理层、政策等)
-- 实时进度条 → 决策摘要卡片 → 完整报告 Tab + 各模块 Tab
-- 自动保存到 `outputs/`, 可选同步到 Obsidian Vault
+浏览器打开 `http://localhost:8501` 后：
 
-**方式 B · CLI**
+- 输入公司名称和股票代码。
+- 可选择 provider、model、并发数。
+- 可直接粘贴背景文本，或选择背景文件。
+- 支持加载历史 JSON 秒级预览。
+- 输出完整报告和各模块结果。
+
+### 方式 B：CLI 单只分析
 
 ```powershell
-python -m src.main --target "贵州茅台" --context examples/moutai.txt
-# 也支持: --code 600519 --provider deepseek --model deepseek-v4-pro --workers 4
+python -m src.main --target "贵州茅台" --code 600519
 ```
 
-**方式 C · 仅重新渲染(不调 LLM, 修改渲染逻辑后特别有用)**
+指定 provider / model / 并发：
+
+```powershell
+python -m src.main --target "贵州茅台" --code 600519 --provider deepseek --model deepseek-v4-pro --workers 4
+```
+
+使用额外背景文本或文件：
+
+```powershell
+python -m src.main --target "贵州茅台" --code 600519 --context examples/moutai.txt
+```
+
+### 方式 C：CLI 批量分析
+
+从文件读取目标：
+
+```powershell
+python -m src.batch --file targets.txt --industry "新能源材料"
+```
+
+直接传入多个目标：
+
+```powershell
+python -m src.batch --targets "002648 卫星化学" "300558 贝达药业" --industry "医药"
+```
+
+生成横向对比报告：
+
+```powershell
+python -m src.batch --file targets.txt --industry "新能源材料" --cross
+```
+
+### 方式 D：根据已有 JSON 重新渲染
+
+适合修改报告渲染逻辑后，不重新调用 LLM：
 
 ```powershell
 python -m src.rerender --target "贵州茅台" --json outputs/贵州茅台_xxxxxx.json
@@ -139,99 +264,192 @@ python -m src.rerender --target "贵州茅台" --json outputs/贵州茅台_xxxxx
 
 ## 🗂 数据源策略
 
-1. **AkShare 在线拉取**: 自动识别 A/港/美股代码(`600519` / `00700` / `AAPL`), 拉取行情 + 关键财务指标
-2. **完整度判定**: `is_market_data_sufficient()` 检查是否含"关键财务指标"小节与表格
-3. **本地兜底**: AkShare 不全时, 扫描 `data/manual/` 目录按代码 / 名称匹配文件
-   - 支持 `.md` `.txt` `.csv` `.tsv` `.xlsx` `.xls`
-   - 跳过 `.example.*` 模板文件
-   - 可通过 `MANUAL_DATA_DIR` 环境变量改目录
-4. **AkShare 自动快照**: 拉取成功后写入 `data/manual/<code>_<name>.akshare.md`, 下次同股票优先用人工文件, 否则用快照
-5. **Web UI 上传**: 单次分析可上传 `.txt` / `.md` 文件作为额外背景
+### 1. AkShare 在线数据
+
+`src/data/akshare_tool.py` 会根据代码识别市场：
+
+| 市场 | 示例 | 当前数据覆盖 |
+|---|---|---|
+| A 股 | `600519` | 财务指标、行情、股东、估值分位、财务体检、成长性等，覆盖最完整。 |
+| 港股 | `00700` / `00700.HK` | 年度财务、行情、部分估值数据；财务体检/成长性覆盖弱于 A 股。 |
+| 美股 | `AAPL` / `AAPL.US` | 年度财务、行情；估值分位和扩展财务体检覆盖较弱。 |
+
+### 2. 数据质量评估
+
+`src/data/manual_loader.py` 中的 `assess_market_data_quality()` 会检查：
+
+- 是否包含 `关键财务指标` 小节。
+- 财务表格是否至少有 2 行。
+- 是否包含现金流、ROE/净资产收益率、资产负债率等核心字段。
+- 最新报告期。
+- 市场类型：A / HK / US / UNKNOWN。
+
+当前规则：
+
+- **A 股**：现金流是核心门槛，缺现金流会判定为不充分。
+- **港股 / 美股**：AkShare 经常缺少现金流字段，因此现金流缺失会记录为缺失项，但不单独阻断快照保存。
+
+### 3. 本地手动数据优先
+
+如果 `MANUAL_DATA_DIR` 下存在人工维护文件，系统优先使用人工财务数据。
+
+支持格式：
+
+- `.md`
+- `.txt`
+- `.csv`
+- `.tsv`
+- `.xlsx`
+- `.xls`
+
+命名建议：
+
+```text
+600519_贵州茅台.md
+00700_腾讯控股.md
+AAPL_Apple.md
+```
+
+如果存在人工维护数据，AkShare 财务段会被跳过或过滤，只保留行情、股东、管理层等非财务补充信息。
+
+### 4. AkShare 自动快照
+
+当 AkShare 数据质量足够时，会保存：
+
+```text
+data/manual/<code>_<name>.akshare.md
+```
+
+后续同一标的可复用该快照；人工维护文件优先级高于 `.akshare.md` 快照。
 
 ---
 
 ## ⚙️ 模型与 Provider
 
-| Provider           | 模型示例                                                                                                                        | 说明                                       |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| **APIKEY-FUN**     | gpt-5.5 / gpt-5.4 / gpt-5.4-mini / gpt-5.3-codex                                                                                | OpenAI/Codex 中转, 推理强、较慢            |
-| **DeepSeek**(默认) | deepseek-v4-pro / deepseek-v4-flash                                                                                             | 官方 API, 快且便宜, 1M 上下文              |
-| **Ark**(火山方舟)  | ark-code-latest / glm-latest / doubao-seed-2.0-pro / doubao-seed-2.0-code / minimax-m3 / kimi-k2.7-code / deepseek-v4-pro 等 15+ | coding 中转, OpenAI 协议兼容, 多家模型聚合 |
+| Provider | 默认/示例模型 | 说明 |
+|---|---|---|
+| `codex` | `gpt-5.5` | OpenAI/Codex 或 APIKEY-FUN 中转，默认使用 Responses API。 |
+| `deepseek` | `deepseek-chat` / `deepseek-v4-pro` | DeepSeek 官方 Chat Completions API。 |
+| `ark` | `ark-code-latest` | 火山方舟 coding 中转，OpenAI 协议兼容。 |
+| `xfyun` | `xopkimik26` / `xopglm51` | 讯飞星火 Coding MaaS，OpenAI 协议兼容。 |
 
-切换方式:
-- Web UI → `高级选项` → `模型供应商` 下拉
-- CLI → `--provider deepseek --model deepseek-v4-pro`
-- 环境变量 → `.env` 里 `LLM_PROVIDER` / `DEEPSEEK_MODEL` / `MODEL_REASONING` / `ARK_MODEL`
+切换方式：
+
+- Web UI 高级选项。
+- CLI 参数：`--provider deepseek --model deepseek-v4-pro`。
+- `.env`：`LLM_PROVIDER`、`MODEL_REASONING`、`DEEPSEEK_MODEL`、`ARK_MODEL`、`XFYUN_MODEL`。
+
+错误重试策略：
+
+- 超时、连接错误、429、5xx 会重试。
+- 401/403/404/422 等非瞬时错误会快速失败，避免浪费配额。
+- 空回复会按 retry 逻辑重试。
 
 ---
 
 ## 📝 输出物
 
-每次分析产出:
-- `outputs/<target>_<ts>.json` — 13 个 Skill 的合并结构化数据 + meta(模型 / 耗时 / token)
-- `outputs/<target>_report.md` — 全中文 Markdown 报告, 含:
-  - 执行摘要(决策结论 / 信心等级 / 估值结论 / 风险数量)
-  - 13 个 Skill 章节(标题层级统一, 中文数字归一化)
-  - 附录 A: 模块结论摘要表
-- 可选: `Obsidian Vault/公司研究报告/` 同步副本(设 `OBSIDIAN_REPORT_PATH`)
+每次单只分析会生成：
+
+```text
+outputs/<target>_<timestamp>.json
+outputs/<target>_report.md
+```
+
+JSON 包含：
+
+- 13 个 Skill 的 Markdown、meta、warnings。
+- `_meta` 运行信息：provider、model、base_url、耗时、输入 context hash、prompt hash、数据源元信息等。
+
+Markdown 报告包含：
+
+- 封面信息。
+- 目录。
+- 13 个 Skill 章节。
+- 附录 A：模块结论 meta 汇总。
+- 附录 B：结构告警（如有）。
+
+如果设置了 `OBSIDIAN_REPORT_PATH`，Markdown 会额外同步一份到该目录。
+
+---
+
+## 🧪 测试与质量检查
+
+常用命令：
+
+```powershell
+# 全量测试
+python -m pytest tests -q
+
+# 重点测试
+python -m pytest tests/test_workflow_enhancements.py -q
+python -m pytest tests/test_data_quality.py -q
+python -m pytest tests/test_llm_error_retry.py -q
+python -m pytest tests/test_context_filter.py -q
+
+# 编码检查
+python scripts/check_encoding.py
+```
+
+当前测试重点覆盖：
+
+- 13 Skill / 7 Wave 工作流结构。
+- critical dependency 失败后的下游跳过逻辑。
+- AkShare / 手动数据质量评估。
+- HK/US 缺现金流时的非阻断判定。
+- LLM 错误重试与非重试错误快速失败。
+- context section 过滤。
+- prompt 反幻觉关键词契约。
+- pause/resume 和 batch 相关逻辑。
 
 ---
 
 ## 🧪 设计要点
 
-- **因果链强制**: 每个 Skill 输出 driver → mechanism → outcome 三段式
-- **反幻觉**: 信息不足时强制写"信息不足", `confidence` 同步降级
-- **依赖注入**: 下游 Skill 通过 `upstream` 参数接收上游 JSON, Decision 综合全部并强制 `dissenting_view`
-- **Markdown 形态校验**: 每次返回校验必备小节 / 最少字数 / meta 字段, 不通过自动重试(最多 2 次)
-- **拓扑分波并行**: `ThreadPoolExecutor` 每 wave 最高 8 并发, 整体耗时约串行的 50-60%
-- **编码护栏**: `scripts/check_encoding.py` pre-commit 钩子拦截 BOM / PUA / 全角假名 / 异常货币符号 等编码错乱痕迹
-- **中文数字归一化**: 把 LLM 偶尔写的"二〇二六年"归一为"2026 年"
-- **报告自动保存去重**: Streamlit rerun 不会重复同步到 Obsidian
-
----
-
-## 🛠 常用命令
-
-```powershell
-# 跑测试
-pytest tests/ -v
-
-# 编码检查
-python scripts/check_encoding.py
-
-# 用旧 JSON 重新出报告
-python -m src.rerender --target "贵州茅台" --json outputs/xxx.json
-```
+- **后置因果综合**：`causal` 在上游模块完成后合成因果链，而不是先验猜测。
+- **证据优先**：数字、当前事实、估值和同行指标必须来自 context 或 upstream。
+- **缺数据降级**：缺失关键数据时输出「信息不足 / 需核实」，并降低 confidence。
+- **Markdown 形态校验**：校验主标题、必备子节、最小长度和 meta 字段。
+- **上游摘要注入**：下游 Skill 接收上游 Markdown 摘要和 meta，而不是完整长文。
+- **关键依赖跳过**：关键上游失败时，下游输出低置信跳过结果，而不是继续生成误导性结论。
+- **本地财务优先**：人工数据优先于 AkShare 财务段，适合处理 AkShare 缺失或口径不一致。
+- **编码护栏**：防止 BOM、PUA、乱码字符等进入仓库。
 
 ---
 
 ## 🔭 路线图
 
-- [x] 13 个 Skill 全覆盖(含 财务健康 / 管理层 / 成长质量 / 同业对比)
-- [x] 并行编排(拓扑分波 ThreadPool)
-- [x] Markdown 形态校验 + 自动重试 (必备小节 / 最少字数 / meta 字段)
-- [x] AkShare 集成 + 本地兜底 + 自动快照
-- [x] Streamlit Web UI + 决策摘要卡片
-- [x] Obsidian Vault 自动同步
-- [x] 双 Provider 切换(APIKEY-FUN / DeepSeek)
-- [ ] 真实数据源扩展(Tushare / Wind)
-- [ ] PDF / Word 中文字体兼容(目前以 Markdown 为主)
-- [ ] 评估 / 回测(对比历史报告与实际股价表现)
+已完成：
 
----
+- [x] 13 个 Skill 全覆盖。
+- [x] 7 Wave 拓扑编排。
+- [x] 后置 `causal` 综合因果图谱。
+- [x] Markdown 形态校验 + meta 解析。
+- [x] AkShare 集成 + 手动数据兜底 + 自动快照。
+- [x] A/HK/US 基础支持。
+- [x] 四 Provider 切换。
+- [x] Streamlit Web UI。
+- [x] CLI 单只分析 / 批量分析 / 重渲染。
+- [x] Obsidian 可选同步。
 
-## 🏷 版本与回退
+后续可优化：
 
-当前稳定基线: `v1.0`(git tag, commit `126ba83`)。需要回退到稳定版:
-
-```powershell
-git reset --hard v1.0
-```
+- [ ] 把数据质量摘要渲染进最终 Markdown 报告。
+- [ ] 将 `assess_market_data_quality()` 从布尔判断升级为 quality score / numeric coverage / freshness。
+- [ ] 建立统一 meta schema：direction、missing_data、key_assumptions、invalidation_signals、downstream_implication。
+- [ ] 强化 `decision` 的评级、仓位、目标价安全阀。
+- [ ] 增加市场能力矩阵，明确 A/HK/US 数据覆盖差异。
+- [ ] 扩展 Tushare / Wind / 其他数据源。
+- [ ] PDF / Word 中文字体兼容完善。
+- [ ] 历史报告评估、回测与误差归因。
 
 ---
 
 ## ⚠️ 已知限制
 
-- LLM 输出仍可能幻觉, 关键数字以 AkShare 原始数据为准, 报告建议人工复核
-- PDF / Word 导出对中文字体支持依赖系统字体, 部分环境可能出现方框
-- 港股 / 美股的财务数据深度不如 A 股(取决于 AkShare 数据源覆盖)
+- LLM 仍可能幻觉；关键数字、同行数据和投资结论必须人工复核。
+- 港股和美股的数据深度弱于 A 股，尤其估值分位、成长性、治理、财务体检覆盖较弱。
+- AkShare 字段可能随上游接口变化而变化，必要时应补充本地手动数据。
+- 当前数据质量评估主要检查字段和表格存在性，尚未完整校验所有单元格数值有效率和数据新鲜度。
+- PDF / Word 导出仍是实验功能，中文字体依赖本机环境。
+- 报告不是投资建议，不应直接用于交易决策。

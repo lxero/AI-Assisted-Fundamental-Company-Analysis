@@ -9,7 +9,7 @@ def test_xfyun_provider_registered():
     assert "xfyun" in PROVIDERS
     cfg = PROVIDERS["xfyun"]
     assert cfg["base_url"] == "https://maas-coding-api.cn-huabei-1.xf-yun.com/v2"
-    assert cfg["default_model"] == "xopglm51"
+    assert cfg["default_model"] == "xopkimik26"
     assert cfg["api_key_env"] == "XFYUN_API_KEY"
     assert cfg["api_style"] == "chat"
 
@@ -25,7 +25,7 @@ def test_xfyun_client_init(monkeypatch):
     c = LLMClient(provider="xfyun")
     assert c.provider == "xfyun"
     assert c.base_url == "https://maas-coding-api.cn-huabei-1.xf-yun.com/v2"
-    assert c.model == "xopglm51"
+    assert c.model == "xopkimik26"
     assert c.api_style == "chat"
 
 

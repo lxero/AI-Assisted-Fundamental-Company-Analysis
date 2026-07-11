@@ -34,9 +34,11 @@ def test_workflow_pause_at_wave_boundary(tmp_path, monkeypatch):
 
     assert results.get("_paused") is True
     completed = set(results.get("_completed_skills", []))
-    assert "causal" in completed
     assert "cycle" in completed
     assert "management" in completed
+    assert "growth_quality" in completed
+    assert "financial_health" in completed
+    assert "causal" not in completed
     assert "supply_demand" not in completed
     assert "decision" not in completed
     assert any(e.get("event") == "paused" for e in events)
@@ -57,9 +59,10 @@ def test_workflow_resume_skips_completed_skills(tmp_path, monkeypatch):
     monkeypatch.setattr("src.skills.base.Skill.run", _fake_run, raising=False)
 
     initial = {
-        "causal": {"markdown": "## causal (from resume)", "meta": {}},
         "cycle": {"markdown": "## cycle (from resume)", "meta": {}},
         "management": {"markdown": "## management (from resume)", "meta": {}},
+        "growth_quality": {"markdown": "## growth_quality (from resume)", "meta": {}},
+        "financial_health": {"markdown": "## financial_health (from resume)", "meta": {}},
     }
 
     results = wf.run_pipeline(
@@ -67,12 +70,14 @@ def test_workflow_resume_skips_completed_skills(tmp_path, monkeypatch):
         max_workers=2, initial_results=initial,
     )
 
-    assert "causal" not in ran_skills
     assert "cycle" not in ran_skills
     assert "management" not in ran_skills
+    assert "growth_quality" not in ran_skills
+    assert "financial_health" not in ran_skills
+    assert "causal" in ran_skills
     assert "supply_demand" in ran_skills
     assert "decision" in ran_skills
-    assert results["causal"]["markdown"] == "## causal (from resume)"
+    assert results["cycle"]["markdown"] == "## cycle (from resume)"
     assert results.get("_paused") is not True
     assert "_meta" in results
 

@@ -24,7 +24,6 @@ SECTIONS = [
     ("business_model", "🏗️ 商业模式分析"),
     ("growth_quality", "📈 成长性分析"),
     ("financial_health", "💹 财务分析"),
-    ("peer_comparison", "🪞 同行可比"),
     ("valuation", "💰 估值分析"),
     ("risk", "⚠️ 风险分析"),
     ("decision", "🎯 投资决策"),
@@ -154,6 +153,8 @@ def _is_redundant_subtitle(subtitle: str, target: str) -> bool:
         return False
     s = subtitle.strip()
     t = target.strip()
+    # 去掉 emoji 等非文字符号，避免干扰冗余判定
+    s = _re_render.sub(r"[\U0001F000-\U0001FFFF\u2600-\u27BF\uFE00-\uFE0F\u200D\u2300-\u23FF]+", "", s).strip()
 
     # 规则 2: 直接相等或归一化后相等
     norm = lambda x: _re_render.sub(r"[\s\.\-\(\)（）]+", "", x)

@@ -14,19 +14,19 @@ sys.path.insert(0, str(ROOT))
 
 import streamlit as st
 
-from src.orchestrator.workflow import run_pipeline, SKILL_GRAPH, build_waves
+from src.orchestrator.workflow import run_pipeline, SKILL_GRAPH, build_waves, OUTPUTS
 from src.io.render import to_markdown, save_markdown, SECTIONS
 from src.data.akshare_tool import (
-    detect_market, normalize_code, fetch_market_context,
+    detect_market, normalize_code,
 )
+from src.data.xtquant_tool import fetch_context_with_db_cache
 from src.data.manual_loader import (
-    load_manual_context, has_human_manual_files, is_market_data_sufficient,
+    load_manual_context, has_human_manual_files, assess_market_data_quality, is_market_data_sufficient,
     save_akshare_snapshot, _default_root, find_manual_files,
     filter_akshare_non_financial,
+    load_industry_reference, find_industry_reference_files,
 )
 
-OUTPUTS = ROOT / "outputs"
-OUTPUTS.mkdir(exist_ok=True)
 
 
 
@@ -44,7 +44,7 @@ def parse_target_input(raw: str) -> tuple[str, str]:
     raw = (raw or "").strip()
     if not raw:
         return "", ""
-    parts = [p for p in re.split(r"[\\s,，、]+", raw) if p]
+    parts = [p for p in re.split(r"[\s,，、]+", raw) if p]
     code, name_parts = "", []
     for tok in parts:
         if code:
@@ -277,7 +277,7 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 st.title("🤖 AI 辅助基本面公司分析")
-st.caption("13 Skill 并行 Agent 工作流 · 8 Wave 依赖编排 · 严格 JSON Schema · 全中文报告")
+st.caption("13 Skill 并行 Agent 工作流 · 7 Wave 依赖编排 · Markdown 形态校验 + meta 校验 · 全中文报告")
 # ---------- 屏蔽 Streamlit 默认热键 (R/C/S/?) ----------
 # 使用 st.html (Streamlit 1.49+) 替代已弃用的 components.v1.html。
 # st.html 直接注入主页 DOM (非 iframe), 脚本里直接用 document/window 即可。
@@ -396,23 +396,77 @@ with st.sidebar:
                 preview.append(f"名称: `{target}`")
             st.caption(" · ".join(preview))
 
-            # 预扫描本地手动财务数据, 让用户在点击"开始分析"前就知道数据来源
+            # 数据新鲜度预览: 查询 financial_data.db 的 data_freshness 视图
+            _force_refresh = False
             try:
-                _has_manual = has_human_manual_files(target.strip(), (code or "").strip())
-                _matched = find_manual_files(target.strip(), (code or "").strip())
-                _human_files = [f.name for f in _matched if ".akshare." not in f.name.lower()]
-                if _has_manual and _human_files:
-                    st.success(
-                        "📁 **本次将使用手动财务数据** (AkShare 非财务段作为补充)\n\n"
-                        + "\n".join(f"- `{n}`" for n in _human_files)
-                    )
-                else:
-                    if (code or "").strip():
-                        st.info(f"🌐 本次将从 **AkShare** 自动拉取 `{code}` 财务/行情数据")
+                _code_strip = (code or "").strip()
+                if _code_strip:
+                    import sqlite3 as _sqlite3_fresh
+                    from src.data.local_db import DEFAULT_DB_PATH as _fresh_db_path
+                    _fresh_conn = _sqlite3_fresh.connect(_fresh_db_path)
+                    _fresh_row = _fresh_conn.execute(
+                        "SELECT latest_period, latest_ingest, current_field_count FROM data_freshness WHERE stock_code=?",
+                        (_code_strip,)
+                    ).fetchone()
+                    _fresh_conn.close()
+                    if _fresh_row:
+                        _period, _ingest, _fields = _fresh_row
+                        _p = str(_period)
+                        _period_label = f"{_p[:4]}-{_p[4:6]}-{_p[6:8]}" if len(_p) == 8 else _p
+                        from datetime import datetime as _dt_fresh
+                        # 按财报披露窗口判断新鲜度（非绝对天数）
+                        _yr = int(_p[:4])
+                        _mo = int(_p[4:6])
+                        _next_label = "未知"
+                        _deadline = None
+                        if _mo == 3:
+                            _next_label = f"{_yr}-06-30 半年报"
+                            _deadline = _dt_fresh(_yr, 8, 31)
+                        elif _mo == 6:
+                            _next_label = f"{_yr}-09-30 三季报"
+                            _deadline = _dt_fresh(_yr, 10, 31)
+                        elif _mo == 9:
+                            _next_label = f"{_yr}-12-31 年报"
+                            _deadline = _dt_fresh(_yr + 1, 4, 30)
+                        elif _mo == 12:
+                            _next_label = f"{_yr+1}-03-31 一季报"
+                            _deadline = _dt_fresh(_yr + 1, 4, 30)
+                        _now = _dt_fresh.now()
+                        if _deadline:
+                            _days = (_deadline - _now).days
+                            if _days > 0:
+                                _fresh_icon = "🟢"
+                                _fresh_hint = f"下一期 {_next_label} 披露截止 {_deadline.strftime('%m-%d')}，还有 {_days} 天"
+                            elif _days > -15:
+                                _fresh_icon = "🟡"
+                                _fresh_hint = f"{_next_label} 披露窗口期，建议刷新"
+                            else:
+                                _fresh_icon = "🔴"
+                                _fresh_hint = f"{_next_label} 应已披露，数据过期"
+                        else:
+                            _fresh_icon = "⚪"
+                            _fresh_hint = "无法判断报告期"
+                        st.info(
+                            f"{_fresh_icon} **数据新鲜度**\n\n"
+                            f"- 最新报告期: `{_period_label}`\n"
+                            f"- 状态: {_fresh_hint}\n"
+                            f"- 最近拉取: {_ingest}\n"
+                            f"- 当前字段数: {_fields:,}"
+                        )
                     else:
-                        st.info("🌐 未识别到股票代码，将仅依赖上传/文本背景")
+                        st.warning(f"📊 数据库暂无 `{_code_strip}` 的数据，分析时将自动通过 xtquant 拉取入库")
+                else:
+                    st.info("🌐 未识别到股票代码，将仅依赖上传/文本背景")
             except Exception as _e:
-                st.warning(f"手动数据预扫描失败: {type(_e).__name__}: {_e}")
+                st.warning(f"数据新鲜度查询失败: {type(_e).__name__}: {_e}")
+
+            # 强制刷新数据复选框
+            if (code or "").strip():
+                _force_refresh = st.checkbox(
+                    "🔄 强制刷新数据（重新从 xtquant 拉取）",
+                    value=False,
+                    help="勾选后在分析前会先调用 xtquant 重新拉取该公司最新数据并入库，耗时约 30-60 秒。"
+                )
 
         with st.expander("💡 背景信息能补充什么？", expanded=False):
             st.markdown("""
@@ -431,7 +485,7 @@ with st.sidebar:
         ctx_file = st.file_uploader(
             "📎 背景信息文件（可选）",
             type=["txt", "md"],
-            help="上传 .txt / .md。内容会和 akshare 数据、文本框一起拼接喂给 LLM。",
+            help="上传 .txt / .md。可上传行业研究报告或其他背景信息，内容会和数据库数据、文本框一起拼接喂给 LLM。",
         )
         ctx_text = st.text_area(
             "👈 在左侧填写表单后点击「开始分析」，或选择「加载已有结果」秒级预览历史报告。",
@@ -504,7 +558,7 @@ with st.sidebar:
             value="",
             height=180,
             placeholder="每行一个标的, 支持格式:\n002648 卫星化学\n300558 贝达药业\n600519,贵州茅台\n002386  # 只有代码也行\n# 以 # 开头的行会被忽略",
-            help=f"一次最多 10 只。串行执行, 失败自动跳过。",
+            help="串行执行, 失败自动跳过。",
         )
         industry_name = st.text_input(
             "行业名称（可选）",
@@ -513,14 +567,11 @@ with st.sidebar:
             help="用于对比报告文件名; 留空则由 LLM 从公司列表推断。",
         )
         # 快速预览: 解析出的标的
-        from src.batch import parse_targets_from_strings as _pt, MAX_BATCH_SIZE as _MAX
+        from src.batch import parse_targets_from_strings as _pt
         _parsed_specs = _pt(batch_input.splitlines()) if batch_input.strip() else []
         if _parsed_specs:
-            if len(_parsed_specs) > _MAX:
-                st.error(f"❌ 一次最多 {_MAX} 只标的, 当前解析到 {len(_parsed_specs)} 只, 请删减")
-            else:
-                st.info(f"✅ 已解析 **{len(_parsed_specs)}** 只标的: " +
-                        " · ".join(f"`{s.display}`" for s in _parsed_specs))
+            st.info(f"✅ 已解析 **{len(_parsed_specs)}** 只标的: " +
+                    " · ".join(f"`{s.display}`" for s in _parsed_specs))
 
         # ---------- 批量: 三态一按钮; 终止仅在已暂停时出现 ----------
         _is_running_b = bool(st.session_state.batch_running)
@@ -572,7 +623,7 @@ with st.sidebar:
             batch_run_btn = st.button(
                 "🚀 开始分析",
                 type="primary",
-                disabled=not _parsed_specs or len(_parsed_specs) > _MAX,
+                disabled=not _parsed_specs,
                 use_container_width=True,
                 key="batch_run_btn",
             )
@@ -616,10 +667,10 @@ with st.sidebar:
             "模型供应商",
             ["xfyun", "APIKEY-FUN", "deepseek", "ark"],
             index=0,
-            help="xfyun=讯飞星火 Coding MaaS（xopglm51=GLM-5.1 200k 默认 / xopkimik26=Kimi-K2.6 256k）；APIKEY-FUN=OpenAI/Codex 中转（深度推理慢，5-20 min）；deepseek=DeepSeek 官方 API（更快更便宜）；ark=火山方舟 coding 中转（多家模型聚合）",
+            help="xfyun=讯飞星火 Coding MaaS（xopkimik26=Kimi-K2.6 256k 默认 / xopglm51=GLM-5.1 200k 可选）；APIKEY-FUN=OpenAI/Codex 中转（深度推理慢，5-20 min）；deepseek=DeepSeek 官方 API（更快更便宜）；ark=火山方舟 coding 中转（多家模型聚合）",
         )
         if provider == "APIKEY-FUN":
-            codex_models = ["gpt-5.5", "gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex", "gpt-5.2"]
+            codex_models = ["gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5", "gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex", "gpt-5.2"]
             model = st.selectbox("模型", codex_models, index=0)
         elif provider == "deepseek":
             ds_models = ["deepseek-v4-pro", "deepseek-v4-flash"]
@@ -630,12 +681,12 @@ with st.sidebar:
                 help="deepseek-v4-pro=深度推理（强）；deepseek-v4-flash=快+便宜",
             )
         elif provider == "xfyun":
-            xfyun_models = ["xopglm51", "xopkimik26"]
+            xfyun_models = ["xopkimik26", "xopglm51"]
             model = st.selectbox(
                 "模型",
                 xfyun_models,
                 index=0,
-                help="讯飞星火 Coding MaaS: xopglm51 = GLM-5.1 上下文 200k（默认）；xopkimik26 = Kimi-K2.6 上下文 256k",
+                help="讯飞星火 Coding MaaS: xopkimik26 = Kimi-K2.6 上下文 256k（默认）；xopglm51 = GLM-5.1 上下文 200k（可选）",
             )
         else:  # ark 火山方舟
             ark_models = [
@@ -684,6 +735,7 @@ def _run_in_thread(args, events_list, result_box, pause_flag=None):
             provider=args.get("provider"),
             pause_flag=pause_flag,
             initial_results=args.get("initial_results"),
+            run_metadata=args.get("run_metadata"),
         )
         result_box["results"] = res
     except Exception as e:
@@ -697,10 +749,13 @@ if mode == "🚀 跑新分析" and run_btn:
         st.error("请填写分析对象")
         st.stop()
 
-    # 组装 context（本地优先：人工维护文件 > AkShare 拉取 > 上传/文本）
+    # 组装 context（DB 优先：financial_data.db > xtquant 拉取入库 > 上传/文本）
     context_parts: list[str] = []
-    used_manual = False
-    akshare_text = ""
+    data_metadata = {
+        "manual": {"used": False, "files": [], "root": ""},
+        "akshare": {"used": False, "filtered_to_non_financial": False, "quality": {}, "snapshot": ""},
+        "extra_context": {"used": False, "sources": []},
+    }
 
     # 数据源提示: 写入 session_state, 让 rerun 后依然可见
     st.session_state.data_source_msgs = []
@@ -709,86 +764,81 @@ if mode == "🚀 跑新分析" and run_btn:
         st.session_state.data_source_msgs.append((kind, text))
         getattr(st, kind)(text)
 
-    # 1) 本地财务数据优先 (data/manual/ 下用户人工维护的文件)
-    # 策略: 手动数据存在 => 完全跳过 AkShare (避免混入过时数据引起 LLM 混淆)
-    #       手动数据缺失 => 从 AkShare 拉取
-    try:
-        if has_human_manual_files(target.strip(), code.strip()):
-            manual_text = load_manual_context(target.strip(), code.strip())
-            if manual_text:
-                context_parts.append(manual_text)
-                used_manual = True
-                _matched_files = [f.name for f in find_manual_files(target.strip(), code.strip())
-                                  if ".akshare." not in f.name.lower()]
-                _files_str = "、".join(f"`{n}`" for n in _matched_files) if _matched_files else "(未列出)"
-                _ds_log("success",
-                    f"📁 **财务数据来源: 本地手动数据** (AkShare 非财务段作为股东/行情/管理层补充)\n\n"
-                    f"- 目录: `{_default_root()}`\n"
-                    f"- 文件: {_files_str}\n"
-                    f"- 内容长度: {len(manual_text):,} 字符")
-    except Exception as e:
-        _ds_log("warning", f"本地数据扫描失败: {e}")
-
-    # 2) AkShare 拉取
-    #    used_manual=True  => 只拿非财务段 (基础信息/近期行情/主要股东/管理层与治理)
-    #    used_manual=False => 全量 AkShare (财务+非财务)
+    # 1) financial_data.db 第一优先: DB 有数据直接返回, 没有则 xtquant 拉取入库
     if code.strip():
         try:
-            _label = "正在拉取 AkShare 数据..." if not used_manual else f"正在拉取 {code} 非财务段 (股东/行情/管理层)..."
-            with st.spinner(_label):
-                akshare_text = fetch_market_context(code.strip())
-                akshare_ok = is_market_data_sufficient(akshare_text)
-            if akshare_text:
-                if used_manual:
-                    # 混合策略: 只保留非财务段
-                    non_fin = filter_akshare_non_financial(akshare_text)
-                    if non_fin:
-                        context_parts.append(non_fin)
-                        _ds_log("info",
-                            f"🌐 **AkShare 非财务段已附加** (股东/行情/管理层, {len(non_fin):,} 字符)。"
-                            "财务数字仍以手动数据为准。")
-                    else:
-                        _ds_log("warning", "🌐 AkShare 非财务段为空, 仅使用手动数据。")
-                    # 混合模式不写快照, 避免覆盖用户维护的人工数据轨迹
-                else:
-                    context_parts.append(akshare_text)
-                    try:
-                        snap_path = save_akshare_snapshot(akshare_text, code.strip(), target.strip())
-                        if akshare_ok:
-                            if snap_path:
-                                _ds_log("success", f"🌐 **数据来源: AkShare** — 完整, 已快照到 `{snap_path.name}`")
-                            else:
-                                _ds_log("success", "🌐 **数据来源: AkShare** — 数据完整")
+            # 强制刷新: 先从 xtquant 重新拉取入库（追加式：值不变跳过）
+            if _force_refresh:
+                with st.spinner("正在从 xtquant 强制刷新数据（约 30-60 秒）..."):
+                    from src.data.local_db import LocalDB as _LocalDB_refresh
+                    _LocalDB_refresh().import_from_xtquant(code.strip())
+            with st.spinner("正在从本地数据库加载..."):
+                db_text = fetch_context_with_db_cache(code.strip())
+                db_quality = assess_market_data_quality(db_text)
+                db_ok = is_market_data_sufficient(db_text)
+                data_metadata["akshare"].update({
+                    "used": bool(db_text),
+                    "raw_chars": len(db_text or ""),
+                    "quality": db_quality,
+                })
+            if db_text:
+                context_parts.append(db_text)
+                try:
+                    snap_path = save_akshare_snapshot(db_text, code.strip(), target.strip())
+                    if db_ok:
+                        if snap_path:
+                            data_metadata["akshare"]["snapshot"] = str(snap_path)
+                            _ds_log("success", f"🗄️ **数据来源: 本地数据库** - 完整, 已快照到 `{snap_path.name}`")
                         else:
-                            if snap_path:
-                                _ds_log("warning", f"🌐 **数据来源: AkShare** — 数据不完整, 快照已保存到 `{snap_path.name}`")
-                            else:
-                                _ds_log("warning", f"🌐 **数据来源: AkShare** — 未能拉到 {code} 的核心财务指标, 将依赖上传/文本数据")
-                    except Exception as _e:
-                        import traceback
-                        _ds_log("error", f"❌ 快照保存失败: {type(_e).__name__}: {_e}")
-                        with st.expander("🔍 快照异常详情", expanded=False):
-                            st.code(traceback.format_exc())
+                            _ds_log("success", "🗄️ **数据来源: 本地数据库** - 数据完整")
+                    else:
+                        if snap_path:
+                            _ds_log("warning", f"🗄️ **数据来源: 本地数据库** - 数据不完整, 快照已保存到 `{snap_path.name}`")
+                        else:
+                            _ds_log("warning", f"🗄️ **数据来源: 本地数据库** - 未能拉到 {code} 的核心财务指标, 将依赖上传/文本数据")
+                except Exception as _e:
+                    import traceback
+                    _ds_log("error", f"❌ 快照保存失败: {type(_e).__name__}: {_e}")
+                    with st.expander("🔍 快照异常详情", expanded=False):
+                        st.code(traceback.format_exc())
             else:
-                if used_manual:
-                    _ds_log("info", "🌐 AkShare 未拉到数据, 仅使用手动数据。")
-                else:
-                    _ds_log("warning", f"🌐 AkShare 完全没拉到 {code} 的数据, 将依赖上传/文本数据")
+                _ds_log("warning", f"📊 数据库无 {code} 的数据, 将依赖上传/文本数据")
         except Exception as e:
             import traceback
             tb = traceback.format_exc()
-            _ds_log("warning", f"akshare 拉取失败: {type(e).__name__}: {e}")
+            _ds_log("warning", f"数据库拉取失败: {type(e).__name__}: {e}")
             with st.expander("🔍 异常详情 (供排查)", expanded=False):
                 st.code(tb)
 
-    # 3) 用户上传文件: 始终附加
-    if ctx_file is not None:
-        context_parts.append(ctx_file.read().decode("utf-8", errors="ignore"))
-        _ds_log("info", "📎 已附加用户上传的背景信息文件")
 
-    # 4) 文本框始终生效
+    # 2) 用户上传文件: 始终附加（支持行业研究报告手动上传）
+    if ctx_file is not None:
+        uploaded_text = ctx_file.read().decode("utf-8", errors="ignore")
+        _fname = getattr(ctx_file, "name", "")
+        _is_industry = any(kw in _fname for kw in ("行业", "产业链", "industry", "INDUSTRY"))
+        if _is_industry:
+            # 行业分析报告: 包上 ### 行业分析参考 标签, 让各 skill 能通过 context_sections 命中
+            context_parts.append(f"### 行业分析参考\n\n> 以下内容来自用户上传的行业分析报告（{_fname}），供各分析模块参考。\n> **若该报告的行业与分析对象所属行业不匹配，请忽略此段内容，不要强行关联。**\n\n{uploaded_text}")
+            _ds_log("info", f"📋 **已加载行业分析参考报告** (`{_fname}`, {len(uploaded_text):,} 字符)")
+        else:
+            context_parts.append(uploaded_text)
+            _ds_log("info", f"📎 已附加用户上传的背景信息文件 (`{_fname}`)")
+        data_metadata["extra_context"]["used"] = True
+        data_metadata["extra_context"]["sources"].append({
+            "type": "uploaded_file",
+            "name": _fname,
+            "chars": len(uploaded_text),
+            "industry_reference": _is_industry,
+        })
+
+    # 3) 文本框始终生效
     if ctx_text.strip():
         context_parts.append(ctx_text.strip())
+        data_metadata["extra_context"]["used"] = True
+        data_metadata["extra_context"]["sources"].append({
+            "type": "inline_text",
+            "chars": len(ctx_text.strip()),
+        })
 
     context_text = "\n\n".join(context_parts)
 
@@ -816,6 +866,7 @@ if mode == "🚀 跑新分析" and run_btn:
         # UI 显示用 "APIKEY-FUN", 后端 LLMClient 只认 "codex", 这里做个映射
         "provider": "codex" if provider == "APIKEY-FUN" else provider,
         "initial_results": _initial_results,
+        "run_metadata": data_metadata,
     }
     # 保存 meta 便于 resume 时复用
     st.session_state.single_paused_meta = _thread_args
@@ -903,11 +954,13 @@ if st.session_state.running:
 
     done_skills = {e["name"] for e in evs if e["event"] == "skill_done"}
     failed_skills = {e["name"] for e in evs if e["event"] == "skill_failed"}
+    skipped_skills = {e["name"] for e in evs if e["event"] == "skill_skipped"}
     finished = next((e for e in evs if e["event"] == "done"), None)
 
     total_skills = len(SKILL_GRAPH)
-    progress = (len(done_skills) + len(failed_skills)) / max(total_skills, 1)
-    st.progress(progress, text=f"已完成 {len(done_skills) + len(failed_skills)}/{total_skills} 个 Skill")
+    finished_skills = len(done_skills) + len(failed_skills) + len(skipped_skills)
+    progress = finished_skills / max(total_skills, 1)
+    st.progress(progress, text=f"已完成/跳过 {finished_skills}/{total_skills} 个 Skill")
 
     if plan:
         cols = st.columns(len(waves_plan))
@@ -917,6 +970,8 @@ if st.session_state.running:
                 for name in w:
                     if name in failed_skills:
                         st.markdown(f"❌ {name}")
+                    elif name in skipped_skills:
+                        st.markdown(f"⚠️ {name} `已跳过`")
                     elif name in done_skills:
                         ev = next(e for e in evs if e["event"] == "skill_done" and e["name"] == name)
                         st.markdown(f"✅ {name} `{ev['elapsed']:.1f}s`")
@@ -1032,10 +1087,6 @@ if mode == "📊 批量分析" and "batch_run_btn" in dir() and batch_run_btn:
     if not _parsed_specs:
         st.error("请填写至少一个有效标的")
         st.stop()
-    if len(_parsed_specs) > _MAX:
-        st.error(f"一次最多 {_MAX} 只标的")
-        st.stop()
-
     st.session_state.batch_running = True
     st.session_state.batch_events = []
     st.session_state.batch_result = None
@@ -1094,15 +1145,17 @@ if st.session_state.batch_running:
         # 抽取当前公司的 skill 事件 (最后一个 target_start 之后, 尚未有 target_done)
         last_start_ts = started[-1].get("timestamp", 0)
         cur_evs = [e for e in evs if e.get("timestamp", 0) >= last_start_ts
-                   and e.get("event") in ("plan", "wave_start", "wave_done", "skill_done", "skill_failed", "done")]
+                   and e.get("event") in ("plan", "wave_start", "wave_done", "skill_done", "skill_failed", "skill_skipped", "done")]
         cur_plan = next((e for e in cur_evs if e.get("event") == "plan"), None)
         cur_waves = cur_plan.get("waves", []) if cur_plan else []
         cur_done = {e["name"] for e in cur_evs if e.get("event") == "skill_done"}
         cur_failed = {e["name"] for e in cur_evs if e.get("event") == "skill_failed"}
+        cur_skipped = {e["name"] for e in cur_evs if e.get("event") == "skill_skipped"}
         cur_total_skills = len(SKILL_GRAPH)
-        cur_pct = (len(cur_done) + len(cur_failed)) / max(cur_total_skills, 1)
+        cur_finished = len(cur_done) + len(cur_failed) + len(cur_skipped)
+        cur_pct = cur_finished / max(cur_total_skills, 1)
 
-        st.markdown(f"### ⏳ 正在分析: **{cur_display}**  ·  {len(cur_done) + len(cur_failed)}/{cur_total_skills} skill")
+        st.markdown(f"### ⏳ 正在分析: **{cur_display}**  ·  {cur_finished}/{cur_total_skills} skill")
         st.progress(cur_pct)
 
         # 按 wave 展示当前公司的 skill 状态
@@ -1114,6 +1167,8 @@ if st.session_state.batch_running:
                     for _name in _w:
                         if _name in cur_failed:
                             st.markdown(f"❌ {_name}")
+                        elif _name in cur_skipped:
+                            st.markdown(f"⚠️ {_name} `已跳过`")
                         elif _name in cur_done:
                             _ev = next((e for e in cur_evs if e.get("event") == "skill_done" and e.get("name") == _name), None)
                             _dt_s = _ev.get("elapsed", 0) if _ev else 0
@@ -1481,24 +1536,23 @@ elif not st.session_state.running and not st.session_state.results:
 
     with st.expander("ℹ️ 关于这套工作流"):
         st.markdown("""
-        **13 个分析 Skill 按依赖关系并行执行（8 个 Wave）：**
+        **13 个分析 Skill 按依赖关系并行执行（7 个 Wave）：**
 
         | Wave | Skill | 说明 |
         |---|---|---|
-        | 1 | causal · cycle · management | 因果 + 周期 + 管理层治理 (并行) |
+        | 1 | cycle · management · growth_quality · financial_health | 周期 + 管理层治理 + 成长性 + 财务体检 (并行) |
         | 2 | supply_demand · competitive · customer | 供需 + 竞争 + 客户 (并行) |
         | 3 | business_model | 商业模式 |
-        | 4 | growth_quality · financial_health | 成长性 + 财务体检/杜邦 (并行) |
-        | 5 | peer_comparison | 同行可比 |
-        | 6 | valuation | 估值（PE/PB/PS 分位 + DCF + 相对估值） |
-        | 7 | risk | 风险与情景 |
-        | 8 | decision | 综合投资决策 |
+        | 4 | causal · peer_comparison | 综合因果图谱 + 同行可比 (并行) |
+        | 5 | valuation | 估值（PE/PB/PS 分位 + DCF 条件化 + 相对估值） |
+        | 6 | risk | 风险与情景 |
+        | 7 | decision | 综合投资决策 |
 
         **设计原则：**
         - 因果链强化 (driver → mechanism → outcome)
         - 反幻觉：缺数据时强制标「信息不足」
-        - 强制反方观点 (dissenting view)
-        - JSON Schema 严格校验 + 自动重试
+        - 上游 Markdown 摘要 + HTML comment meta 注入
+        - Markdown 形态校验 + meta 校验 + 自动重试
 
-        **数据源：** AkShare 自动拉取财报、行情、股东等 A 股数据。
+        **数据源：** AkShare 自动拉取财报、行情、股东等 A/港/美股数据。
         """)

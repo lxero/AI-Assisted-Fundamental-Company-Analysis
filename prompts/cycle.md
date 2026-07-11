@@ -2,6 +2,8 @@
 用 HTML 注释包裹 YAML 风格的机器可读摘要（人读不到，下游模块用）：
 
    <!-- meta
+   data_sufficiency: 充分/部分/不足
+   missing_data: 缺少项；没有则写 无
    confidence: 0.0-1.0 之间的数字
    verdict: 你对本模块结论的简短判断
    key_numbers:
@@ -16,6 +18,12 @@
 
 # 任务
 判断 **{target}** 及其所在行业当前处于生命周期与景气周期的哪个阶段。
+
+# 数据使用规则
+- 事实、数字、景气指标、政策影响和周期位置依据只能来自 `{context}` 或 `{upstream}`。
+- 若缺少行业景气、价格、库存、产能、需求或财务趋势等关键证据，必须写「信息不足」或「需核实」。
+- 允许做周期逻辑推断，但必须标明「逻辑推断」，不能伪装成事实。
+- 若 data_sufficiency 为「不足」，confidence 不得高于 0.5；若为「部分」，confidence 不得高于 0.75。
 
 # 输入
 - 分析对象：{target}
@@ -39,7 +47,7 @@
 对未来 1-3 年的方向判断与时间窗口。
 
 # meta 块要求
-- confidence、verdict（如「景气底部/复苏期/景气顶部/下行期」）、key_numbers（关键景气指标）
+- data_sufficiency、missing_data、confidence、verdict（如「景气底部/复苏期/景气顶部/下行期」）、key_numbers（关键景气指标）
 - meta 用 `<!-- meta ... -->` HTML 注释包裹，YAML 风格缩进。
 
 # 最后再次提醒

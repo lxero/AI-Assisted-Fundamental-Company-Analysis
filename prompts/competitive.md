@@ -2,6 +2,8 @@
 用 HTML 注释包裹 YAML 风格的机器可读摘要（人读不到，下游模块用）：
 
    <!-- meta
+   data_sufficiency: 充分/部分/不足
+   missing_data: 缺少项；没有则写 无
    confidence: 0.0-1.0 之间的数字
    verdict: 你对本模块结论的简短判断
    key_numbers:
@@ -16,6 +18,13 @@
 
 # 任务
 评估 **{target}** 所在行业的竞争结构（CR集中度、波特五力）与公司自身护城河强度。
+
+# 证据与反幻觉硬约束
+- 公司特定、当前时点、数字类结论必须来自下方 `{context}` 或 `{upstream}`；禁止用模型记忆补充市占率、CR3/CR5、竞争对手份额、毛利率、增长率等具体数字。
+- 若上下文没有提供数据，写「信息不足」或「需核实」，不要编造或给出虚假精确值。
+- 可以做竞争逻辑推断，但必须标明「逻辑推断」，不能伪装成事实数据。
+- 关键竞争数据缺失时，正文说明缺口，并在 meta 的 confidence 中降低置信度。
+- 若 data_sufficiency 为「不足」，confidence 不得高于 0.5；若为「部分」，confidence 不得高于 0.75。
 
 # 输入
 - 分析对象：{target}
@@ -39,7 +48,7 @@
 护城河强度评分（弱/中/强）与未来 1-3 年趋势。
 
 # meta 块要求
-- confidence、verdict（护城河等级：「弱/中/强/极强」）、key_numbers（市占率、CR3 等）
+- data_sufficiency、missing_data、confidence、verdict（护城河等级：「弱/中/强/极强」）、key_numbers（市占率、CR3 等）
 - meta 用 `<!-- meta ... -->` HTML 注释包裹，YAML 风格缩进。
 
 # 最后再次提醒
