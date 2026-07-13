@@ -14,6 +14,7 @@
 from __future__ import annotations
 import os
 import re
+import threading
 from typing import Optional
 
 import requests
@@ -87,10 +88,24 @@ def _fetch_main_business_akshare(code: str) -> str:
         return ""
 
     symbol = _ak_symbol(code)
-    try:
-        df = ak.stock_zygc_em(symbol=symbol)
-    except Exception:
+
+    # 用线程包裹, 防止 akshare HTTP 请求无超时卡死 (最多等 15s)
+    result: dict = {}
+    def _fetch():
+        try:
+            result["df"] = ak.stock_zygc_em(symbol=symbol)
+        except Exception as e:
+            result["err"] = e
+
+    th = threading.Thread(target=_fetch, daemon=True)
+    th.start()
+    th.join(timeout=15)
+
+    if th.is_alive():
         return ""
+    if "err" in result:
+        return ""
+    df = result.get("df")
     if df is None or df.empty:
         return ""
 
