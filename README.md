@@ -1,15 +1,16 @@
 # AI 辅助基本面公司分析 Agent
 
-一个面向 A 股 / 港股 / 美股的 AI 基本面研究工作流。项目通过 **13 个分析 Skill** 模拟买方研究流程，自动整合 AkShare 数据、本地手动财务数据和用户补充背景，生成全中文 Markdown 研究报告。
+一个面向 A 股 / 港股 / 美股的 AI 基本面研究工作流。项目通过 **12 个分析 Skill** 模拟买方研究流程，自动整合 AkShare 数据、本地手动财务数据和用户补充背景，生成全中文 Markdown 研究报告。
 
 当前实现重点：
 
-- **13 Skill / 7 Wave 编排**：按依赖关系拓扑分波，并在每个 wave 内并行执行。
+- **12 Skill / 7 Wave 编排**：按依赖关系拓扑分波，并在每个 wave 内并行执行（`peer_comparison` 已定义待接入）。
 - **Markdown 输出契约**：LLM 输出 Markdown 正文 + `<!-- meta ... -->` 机器摘要，不再使用运行时 JSON Schema。
 - **反幻觉约束**：缺数据时要求输出「信息不足 / 需核实」，避免编造当前数字、估值和同行指标。
 - **多市场数据**：支持 A 股、港股、美股；不同市场的数据深度不同，A 股覆盖最完整。
 - **四 Provider**：`codex` / `deepseek` / `ark` / `xfyun`，均通过统一 LLMClient 接入。
 - **多入口**：Streamlit Web UI、CLI 单只分析、CLI 批量分析、历史 JSON 重渲染。
+- **快速启动**：akshare / openai / pandas 等重型库惰性加载，启动从 ~5.3s 降至 ~1.6s。
 
 > 免责声明：本项目生成内容仅供研究参考，不构成任何投资建议；关键数字和结论应人工复核。
 
@@ -36,11 +37,11 @@
 数据层：AkShare 在线数据 + data/manual 本地兜底 + 用户补充背景
         |
         v
-Orchestrator：13 Skill / 7 Wave 拓扑编排
+Orchestrator：12 Skill / 7 Wave 拓扑编排
    |- Wave 1: cycle · management · growth_quality · financial_health
    |- Wave 2: supply_demand · competitive · customer
    |- Wave 3: business_model
-   |- Wave 4: causal · peer_comparison
+   |- Wave 4: causal
    |- Wave 5: valuation
    |- Wave 6: risk
    \- Wave 7: decision
@@ -73,7 +74,7 @@ LLM 返回内容包含两部分：
 | `customer` | 分析客户群体、需求稳定性、议价权和价格敏感度。 |
 | `business_model` | 分析公司如何赚钱、价值链位置和商业模式质量。 |
 | `causal` | 综合上游结论，提炼核心因果链、传导机制和证伪信号。 |
-| `peer_comparison` | 与同行公司横向比较质量、成长和估值。 |
+| `peer_comparison` | 与同行公司横向比较质量、成长和估值。（已定义，暂未接入工作流） |
 | `valuation` | 判断估值水平、安全边际和合理价值区间。 |
 | `risk` | 识别主要风险、证伪条件和监控指标。 |
 | `decision` | 综合所有模块，给出最终评级、仓位、目标价和跟踪条件。 |
@@ -89,7 +90,7 @@ LLM 返回内容包含两部分：
   ↓
 商业模式
   ↓
-综合因果链 + 同行比较
+综合因果链
   ↓
 估值
   ↓
@@ -112,8 +113,8 @@ LLM 返回内容包含两部分：
 ├─ src/
 │  ├─ main.py                   # CLI 单只分析入口
 │  ├─ batch.py                  # CLI 批量分析入口
-│  ├─ rerender.py               # 根据已有 JSON 重新渲染 Markdown
 │  ├─ cross_report.py           # 批量横向对比报告
+│  ├─ rerender.py               # 根据已有 JSON 重新渲染 Markdown
 │  ├─ llm/client.py             # 多 Provider LLM 客户端
 │  ├─ skills/
 │  │  ├─ base.py                # Skill 基类、prompt 渲染、重试、形态校验
@@ -121,18 +122,20 @@ LLM 返回内容包含两部分：
 │  ├─ orchestrator/workflow.py  # DAG / Wave 编排、暂停恢复、运行元信息
 │  ├─ data/
 │  │  ├─ akshare_tool.py        # A/HK/US 数据拉取和格式化
+│  │  ├─ xtquant_tool.py        # QMT/xtquant 数据源 (惰性加载)
+│  │  ├─ local_db.py            # SQLite 本地数据库 (xtquant 数据缓存)
+│  │  ├─ web_enrich.py          # 网络搜索增强 (akshare F10 + Bing)
 │  │  ├─ extras.py              # 估值分位、财务体检、成长性等扩展数据
-│  │  └─ manual_loader.py       # 本地手动数据、质量评估、AkShare 快照
+│  │  ├─ manual_loader.py       # 本地手动数据、质量评估、AkShare 快照
+│  │  └─ _util.py               # 数据层共享工具函数
 │  └─ io/
 │     ├─ render.py              # Markdown 报告渲染 + Obsidian 同步
 │     ├─ meta.py                # 解析 HTML comment meta
-│     ├─ normalize.py           # 中文数字归一化
-│     ├─ export_docx.py         # Word 导出实验功能
-│     └─ export_pdf.py          # PDF 导出实验功能
+│     └─ normalize.py           # 中文数字归一化
 ├─ data/manual/                 # 默认本地财务数据目录，可被 MANUAL_DATA_DIR 覆盖
 ├─ outputs/                     # 默认输出目录，可被 REPORT_OUTPUT_DIR 覆盖
 ├─ examples/                    # 示例 context
-├─ scripts/check_encoding.py    # 编码检查脚本
+├─ scripts/                     # 编码检查、批量重渲染、Obsidian 同步等脚本
 ├─ tests/                       # 单元测试
 ├─ requirements.txt
 ├─ .env.example
@@ -274,7 +277,15 @@ python -m src.rerender --target "贵州茅台" --json outputs/贵州茅台_xxxxx
 | 港股 | `00700` / `00700.HK` | 年度财务、行情、部分估值数据；财务体检/成长性覆盖弱于 A 股。 |
 | 美股 | `AAPL` / `AAPL.US` | 年度财务、行情；估值分位和扩展财务体检覆盖较弱。 |
 
-### 2. 数据质量评估
+### 2. QMT / xtquant 数据源
+
+`src/data/xtquant_tool.py` 通过 miniQMT 的 xtquant 接口拉取 A 股完整三表 + 每股指标 + 十大股东 + 股东户数 + 日线行情，并缓存到本地 SQLite 数据库（`local_db.py`）。需要 miniQMT 客户端运行中。
+
+### 3. 网络搜索增强
+
+`src/data/web_enrich.py` 通过 akshare F10 获取主营业务构成，并可选接入 Bing 搜索 API 补充近期资讯摘要，拼入 LLM context。
+
+### 4. 数据质量评估
 
 `src/data/manual_loader.py` 中的 `assess_market_data_quality()` 会检查：
 
@@ -289,7 +300,7 @@ python -m src.rerender --target "贵州茅台" --json outputs/贵州茅台_xxxxx
 - **A 股**：现金流是核心门槛，缺现金流会判定为不充分。
 - **港股 / 美股**：AkShare 经常缺少现金流字段，因此现金流缺失会记录为缺失项，但不单独阻断快照保存。
 
-### 3. 本地手动数据优先
+### 5. 本地手动数据优先
 
 如果 `MANUAL_DATA_DIR` 下存在人工维护文件，系统优先使用人工财务数据。
 
@@ -312,7 +323,7 @@ AAPL_Apple.md
 
 如果存在人工维护数据，AkShare 财务段会被跳过或过滤，只保留行情、股东、管理层等非财务补充信息。
 
-### 4. AkShare 自动快照
+### 6. AkShare 自动快照
 
 当 AkShare 数据质量足够时，会保存：
 
@@ -414,6 +425,7 @@ python scripts/check_encoding.py
 - **关键依赖跳过**：关键上游失败时，下游输出低置信跳过结果，而不是继续生成误导性结论。
 - **本地财务优先**：人工数据优先于 AkShare 财务段，适合处理 AkShare 缺失或口径不一致。
 - **编码护栏**：防止 BOM、PUA、乱码字符等进入仓库。
+- **惰性加载**：akshare / openai / pandas 等重型库延迟到首次调用时加载，启动仅 ~1.6s。
 
 ---
 
@@ -421,7 +433,7 @@ python scripts/check_encoding.py
 
 已完成：
 
-- [x] 13 个 Skill 全覆盖。
+- [x] 12 个 Skill 全覆盖 + peer_comparison 待接入。
 - [x] 7 Wave 拓扑编排。
 - [x] 后置 `causal` 综合因果图谱。
 - [x] Markdown 形态校验 + meta 解析。
@@ -431,6 +443,7 @@ python scripts/check_encoding.py
 - [x] Streamlit Web UI。
 - [x] CLI 单只分析 / 批量分析 / 重渲染。
 - [x] Obsidian 可选同步。
+- [x] 启动优化：惰性加载 akshare/openai/pandas，5.3s → 1.6s。
 
 后续可优化：
 
