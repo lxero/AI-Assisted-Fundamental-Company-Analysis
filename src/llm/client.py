@@ -12,15 +12,19 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-try:
-    from openai import OpenAI
-except ImportError as e:
-    raise SystemExit("Please pip install openai") from e
+_openai = None  # 惰性加载, 首次调用约 1.6s
 
-from openai import (
-    APITimeoutError, APIConnectionError, APIStatusError,
-    RateLimitError, InternalServerError,
-)
+def _ensure_openai():
+    """惰性导入 openai, 首次调用约 1.6s, 后续无开销。"""
+    global _openai
+    if _openai is not None:
+        return _openai
+    try:
+        import openai as _mod
+    except ImportError as e:
+        raise SystemExit("Please pip install openai") from e
+    _openai = _mod
+    return _openai
 
 
 def _is_retryable(exc: Exception) -> bool:
@@ -29,9 +33,10 @@ def _is_retryable(exc: Exception) -> bool:
     鉴权(401)、参数错误(400)、权限(403)、未找到(404) 等"再试也不会成功"的错误
     立即判为不可重试, 避免一个 skill 静默重试 9 次把配额烧光。
     """
-    if isinstance(exc, (APITimeoutError, APIConnectionError, RateLimitError, InternalServerError)):
+    oai = _ensure_openai()
+    if isinstance(exc, (oai.APITimeoutError, oai.APIConnectionError, oai.RateLimitError, oai.InternalServerError)):
         return True
-    if isinstance(exc, APIStatusError):
+    if isinstance(exc, oai.APIStatusError):
         code = getattr(exc, "status_code", None)
         return isinstance(code, int) and (code >= 500 or code == 429)
     return False
@@ -109,7 +114,8 @@ class LLMClient:
 
         self.reasoning_effort = os.getenv("REASONING_EFFORT", "high")
         self.timeout = timeout if timeout is not None else float(os.getenv("LLM_TIMEOUT", "180"))
-        self.client = OpenAI(api_key=self.api_key, base_url=self.base_url, timeout=self.timeout)
+        oai = _ensure_openai()
+        self.client = oai.OpenAI(api_key=self.api_key, base_url=self.base_url, timeout=self.timeout)
 
     def _call_once(self, system, user):
         if self.api_style == "responses":

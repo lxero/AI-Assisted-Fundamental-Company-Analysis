@@ -12,10 +12,19 @@ from __future__ import annotations
 import re, time
 from typing import Optional
 
-try:
-    import akshare as ak
-except ImportError:
-    ak = None
+ak = None
+
+def _ensure_ak():
+    """惰性导入 akshare, 首次调用约 1.7s, 后续无开销。"""
+    global ak
+    if ak is not None:
+        return ak
+    try:
+        import akshare as _ak
+        ak = _ak
+    except ImportError:
+        ak = False
+    return ak
 
 
 from src.data._util import _safe_call
@@ -420,7 +429,8 @@ def fetch_us_share_context(symbol: str) -> str:
 # ============ 统一入口 ============
 
 def fetch_market_context(code: str) -> str:
-    if ak is None:
+    _ensure_ak()
+    if not ak:
         return "[警告] akshare 未安装，跳过数据拉取。\n"
     if not code:
         return ""
