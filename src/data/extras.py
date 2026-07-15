@@ -12,14 +12,32 @@
 from __future__ import annotations
 from typing import Any
 
-try:
-    import akshare as ak
-except Exception:
-    ak = None
-try:
-    import pandas as pd
-except Exception:
-    pd = None
+ak = None
+pd = None
+
+def _ensure_ak():
+    """惰性导入 akshare。"""
+    global ak
+    if ak is not None:
+        return ak
+    try:
+        import akshare as _ak
+        ak = _ak
+    except ImportError:
+        ak = False
+    return ak
+
+def _ensure_pd():
+    """惰性导入 pandas。"""
+    global pd
+    if pd is not None:
+        return pd
+    try:
+        import pandas as _pd
+        pd = _pd
+    except ImportError:
+        pd = False
+    return pd
 
 from src.data._util import _safe_call
 
@@ -85,7 +103,9 @@ def _stat_from_df(df, name):
 
 
 def fetch_valuation_percentile(code, market):
-    if ak is None:
+    _ensure_ak()
+    _ensure_pd()
+    if not ak:
         return {"ok": False, "error": "akshare 未安装"}
     if market not in ("A", "HK"):
         return {"ok": False, "error": "market=%s 不支持估值历史分位" % market}
@@ -193,7 +213,8 @@ def _extract_fa_series(fa, sec, ind, period_cols):
 
 def fetch_financial_health(code, market, years=5):
     """A 股财务体检：杜邦 + 现金流质量 + 资产负债表排雷。"""
-    if ak is None:
+    _ensure_ak()
+    if not ak:
         return {"ok": False, "error": "akshare 未安装"}
     if market != "A":
         return {"ok": False, "error": "market=%s 财务体检暂仅支持 A 股" % market}
@@ -434,7 +455,8 @@ def enrich_market_context(code, market):
 # ---------------- 管理层与治理 ----------------
 
 def fetch_management_governance(code, market):
-    if ak is None:
+    _ensure_ak()
+    if not ak:
         return {"ok": False, "error": "akshare 未安装"}
     if market != "A":
         return {"ok": False, "error": "market=%s 暂仅支持 A 股治理分析" % market}
@@ -525,7 +547,8 @@ def format_management_block(d):
 # ---------------- 成长性 ----------------
 
 def fetch_growth_quality(code, market, years=5):
-    if ak is None:
+    _ensure_ak()
+    if not ak:
         return {"ok": False, "error": "akshare 未安装"}
     if market != "A":
         return {"ok": False, "error": "market=%s 暂仅支持 A 股成长性" % market}

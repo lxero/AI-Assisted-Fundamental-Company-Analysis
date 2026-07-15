@@ -7,8 +7,12 @@
 5. **输出形态**：Markdown 段落（以 `## ` 开头）。
 6. **末尾追加 meta**：
    <!-- meta
+   data_sufficiency: 充分/部分/不足
+   missing_data: 缺少项；没有则写 无
    confidence: 0.0-1.0
    verdict: 「高速成长」「稳健成长」「成长放缓」「停滞」「倒退」
+   growth_quality_rating: 优秀/良好/一般/堪忧/信息不足
+   forecast_status: 乐观/中性/分歧/信息不足
    key_numbers:
      近5年营收CAGR: XX%
      近5年净利CAGR: XX%
@@ -23,6 +27,13 @@
 1. **成长速度**：近 5 年营收/利润 CAGR 多少？最近一年是加速还是放缓？
 2. **成长质量**：成长是涨价、放量还是降本？毛利率/净利率趋势如何？是否「增收不增利」或「降本求利」？
 3. **未来预期**：机构一致预期如何？覆盖广度（研报数）？评级分布是否乐观？
+
+# 数据使用规则
+- 必须区分「历史成长」和「未来成长」，不得把过去 CAGR 自动外推为未来增速。
+- 营收、利润、CAGR、EPS 预测、评级分布等数字只能来自 `{context}` 或 `{upstream}`。
+- 若缺少营收利润历史、长期 CAGR 或机构一致预期，必须在正文和 meta 的 missing_data 中说明。
+- 允许做成长逻辑推断，但必须标明「逻辑推断」；不得用模型记忆补充具体财务数字。
+- 若 data_sufficiency 为「不足」，confidence 不得高于 0.5；若为「部分」，confidence 不得高于 0.75。
 
 # 输入
 - 分析对象：{target}
@@ -56,3 +67,4 @@
 # 最后提醒
 - 全中文、阿拉伯数字。EPS 等数字精简到 2-3 位小数。
 - 章节主标题以 `## ` 开头。
+- meta 必须包含 data_sufficiency、missing_data、confidence、verdict、growth_quality_rating、forecast_status、key_numbers。

@@ -38,6 +38,9 @@ def akshare_ctx() -> str:
     return """### 基础信息
 公司: 某公司
 
+### 当前价格
+当前价（估值用）: 12.34 元
+
 ### 关键财务指标
 营收: 100亿
 
@@ -76,6 +79,33 @@ class TestAkshareStillFilters:
         assert "某公司" in filt
         assert "张三" in filt
         assert "营收" not in filt
+
+    def test_akshare_filter_keeps_current_price_for_valuation(self, akshare_ctx):
+        filt = _filter_context_sections(akshare_ctx, ["当前价格", "估值历史分位"])
+        assert "当前价（估值用）: 12.34 元" in filt
+        assert "营收" not in filt
+
+    def test_non_financial_filter_keeps_current_price(self):
+        from src.data.manual_loader import filter_akshare_non_financial
+
+        akshare_text = """## 自动拉取数据
+
+### 基础信息
+公司: 某公司
+
+### 当前价格
+当前价（估值用）: 12.34 元
+
+### 关键财务指标
+营收: 100亿
+
+### 近期行情
+近 60 日涨幅: +12%
+"""
+        filt = filter_akshare_non_financial(akshare_text)
+        assert "当前价（估值用）: 12.34 元" in filt
+        assert "近 60 日涨幅" in filt
+        assert "营收: 100亿" not in filt
 
 
 class TestLoadManualContext:

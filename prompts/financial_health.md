@@ -2,8 +2,13 @@
 用 HTML 注释包裹 YAML 风格的机器可读摘要：
 
    <!-- meta
+   data_sufficiency: 充分/部分/不足
+   missing_data: 缺少项；没有则写 无
    confidence: 0.0-1.0 之间的数字
    verdict: 你对本模块结论的简短判断（如「财务健康」「现金流偏弱」「资产负债表存隐患」等）
+   roe_driver: 净利率/周转率/杠杆/信息不足
+   cashflow_quality: 优秀/良好/一般/偏弱/警惕/信息不足
+   balance_sheet_red_flag: true/false
    key_numbers:
      指标A: 数值
      指标B: 数值
@@ -17,6 +22,13 @@
 1. **杜邦分析**：拆解其 ROE 的核心驱动力是什么（高杠杆、高周转还是高净利）？这种高回报是否具备可持续性？
 2. **现金流质量**：净利润的现金含量如何？自由现金流是否充裕？以此判断其盈利是否真实。
 3. **资产负债表风险**：重点扫描高负债、高商誉、应收账款或存货异常激增等潜在的财务地雷。
+
+# 数据使用规则
+- ROE、净利率、资产周转率、权益乘数、经营现金流、自由现金流、资产负债率、商誉、应收、存货等数字只能来自 `{context}` 或 `{upstream}`。
+- 若杜邦、现金流或资产负债表任一关键表缺失，必须写「信息不足」或「需核实」，并在 meta 的 missing_data 中列出。
+- 不要自行推算 context 未提供的关键财务比率；如需逻辑判断，必须标明「逻辑推断」。
+- 若 data_sufficiency 为「不足」，confidence 不得高于 0.5；若为「部分」，confidence 不得高于 0.75。
+- 若现金流质量为「警惕」或存在高商誉/高负债/应收存货异常，balance_sheet_red_flag 应为 true。
 
 # 输入
 - 分析对象：{target}
@@ -49,7 +61,7 @@
 - 标注 **财务体检结论**: 独占一行加粗。
 
 # meta 块要求
-- confidence、verdict、key_numbers（ROE、净利率、经营现金/净利、资产负债率、商誉占净资产 等 4-6 个）
+- data_sufficiency、missing_data、confidence、verdict、roe_driver、cashflow_quality、balance_sheet_red_flag、key_numbers（ROE、净利率、经营现金/净利、资产负债率、商誉占净资产 等 4-6 个）
 - meta 用 `<!-- meta ... -->` HTML 注释包裹，YAML 风格缩进。
 
 # 最后再次提醒

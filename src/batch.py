@@ -21,9 +21,6 @@ from src.io.render import save_markdown
 from src.main import load_target_context, compose_target_full
 from src.orchestrator.workflow import run_pipeline, OUTPUTS
 
-MAX_BATCH_SIZE = 10  # 一次最多分析的标的数
-
-
 @dataclass
 class TargetSpec:
     """单个批量目标的规格."""
@@ -97,9 +94,15 @@ def run_single_target(spec: TargetSpec, *, provider=None, model=None,
         print(f"[批量] 开始分析: {spec.display}")
         print(f"{'=' * 60}")
     try:
-        context_text, _ = load_target_context(
+        loaded_context = load_target_context(
             target=spec.name, code=spec.code, extra_context=spec.context, verbose=verbose,
+            return_metadata=True,
         )
+        if len(loaded_context) == 3:
+            context_text, _, run_metadata = loaded_context
+        else:
+            context_text, _ = loaded_context
+            run_metadata = None
         target_full = spec.display
         results = run_pipeline(
             target=target_full, context=context_text,
@@ -107,6 +110,7 @@ def run_single_target(spec: TargetSpec, *, provider=None, model=None,
             progress_cb=skill_progress_cb,
             pause_flag=pause_flag,
             initial_results=initial_results,
+            run_metadata=run_metadata,
         )
         # 若被暂停, 不落盘 md, 返回 ok=False 但保留 partial results
         if isinstance(results, dict) and results.get("_paused"):
@@ -177,9 +181,6 @@ def run_batch(targets, *, industry: str = "", provider=None, model=None,
 
     if not normalized:
         raise ValueError("targets 为空")
-    if len(normalized) > MAX_BATCH_SIZE:
-        raise ValueError(f"一次最多 {MAX_BATCH_SIZE} 只标的, 当前 {len(normalized)}")
-
     ts = time.strftime("%Y%m%d_%H%M%S")
     total = len(normalized)
     batch_start = time.time()

@@ -65,3 +65,13 @@ def test_detect_market():
     assert detect_market("002129") == "A"
     assert detect_market("00700") == "HK"
     assert detect_market("AAPL") == "US"
+
+
+def test_a_share_code_with_space():
+    """regression: code with space separator"""
+    assert parse_target_input("301277 新天地") == ("301277", "新天地")
+
+def test_a_share_code_with_comma():
+    """comma separator"""
+    assert parse_target_input("301277，新天地") == ("301277", "新天地")
+

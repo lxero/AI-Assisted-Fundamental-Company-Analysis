@@ -2,7 +2,7 @@
 - "codex"    (Responses API, default — OpenAI/Codex/中转兼容)
 - "deepseek" (Chat Completions API — https://api.deepseek.com)
 - "ark"      (Chat Completions API — 火山方舟 coding 中转)
-- "xfyun"    (Chat Completions API — 讯飞星火 Coding MaaS, xopglm51, 200k)
+- "xfyun"    (Chat Completions API — 讯飞星火 Coding MaaS, xopkimik26 默认; xopglm51 可选)
 切换方式：环境变量 LLM_PROVIDER=xfyun，或构造时 LLMClient(provider="xfyun")。
 """
 from __future__ import annotations
@@ -12,10 +12,34 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-try:
-    from openai import OpenAI
-except ImportError as e:
-    raise SystemExit("Please pip install openai") from e
+_openai = None  # 惰性加载, 首次调用约 1.6s
+
+def _ensure_openai():
+    """惰性导入 openai, 首次调用约 1.6s, 后续无开销。"""
+    global _openai
+    if _openai is not None:
+        return _openai
+    try:
+        import openai as _mod
+    except ImportError as e:
+        raise SystemExit("Please pip install openai") from e
+    _openai = _mod
+    return _openai
+
+
+def _is_retryable(exc: Exception) -> bool:
+    """仅对瞬时错误重试 (超时 / 连接中断 / 429 / 5xx)。
+
+    鉴权(401)、参数错误(400)、权限(403)、未找到(404) 等"再试也不会成功"的错误
+    立即判为不可重试, 避免一个 skill 静默重试 9 次把配额烧光。
+    """
+    oai = _ensure_openai()
+    if isinstance(exc, (oai.APITimeoutError, oai.APIConnectionError, oai.RateLimitError, oai.InternalServerError)):
+        return True
+    if isinstance(exc, oai.APIStatusError):
+        code = getattr(exc, "status_code", None)
+        return isinstance(code, int) and (code >= 500 or code == 429)
+    return False
 
 
 def _read_codex_auth():
@@ -52,9 +76,9 @@ PROVIDERS = {
         "api_style": "chat",
     },
     "xfyun": {
-        # 讯飞星火 Coding MaaS (OpenAI 协议兼容, xopglm51 上下文 200k)
+        # 讯飞星火 Coding MaaS (OpenAI 协议兼容, xopkimik26 默认; xopglm51 可选)
         "base_url": "https://maas-coding-api.cn-huabei-1.xf-yun.com/v2",
-        "default_model": "xopglm51",
+        "default_model": "xopkimik26",
         "api_key_env": "XFYUN_API_KEY",
         "api_style": "chat",
     },
@@ -90,7 +114,8 @@ class LLMClient:
 
         self.reasoning_effort = os.getenv("REASONING_EFFORT", "high")
         self.timeout = timeout if timeout is not None else float(os.getenv("LLM_TIMEOUT", "180"))
-        self.client = OpenAI(api_key=self.api_key, base_url=self.base_url, timeout=self.timeout)
+        oai = _ensure_openai()
+        self.client = oai.OpenAI(api_key=self.api_key, base_url=self.base_url, timeout=self.timeout)
 
     def _call_once(self, system, user):
         if self.api_style == "responses":
@@ -129,9 +154,10 @@ class LLMClient:
                 time.sleep(1.0)
             except Exception as e:
                 last_err = e
-                if attempt == retries:
+                # 401/400/403/404 等不可重试错误立即抛出, 避免静默重试烧光配额
+                if attempt == retries or not _is_retryable(e):
                     raise
-                time.sleep(1.5)
+                time.sleep(1.5 * (attempt + 1))
         raise RuntimeError(f"LLM JSON parse failed after retries: {last_err}")
 
     def complete_text(self, system, user, *, retries=2):
@@ -146,7 +172,10 @@ class LLMClient:
                 last_err = e
                 if attempt == retries:
                     raise
-                time.sleep(1.5)
+                # 不可重试的 API 错误(401/400/403/404 等)立即抛出; 空文本(RuntimeError)仍按瞬时处理
+                if not _is_retryable(e) and not isinstance(e, RuntimeError):
+                    raise
+                time.sleep(1.5 * (attempt + 1))
         raise RuntimeError(f"LLM text call failed after retries: {last_err}")
 
     @staticmethod

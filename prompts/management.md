@@ -1,8 +1,13 @@
 # Meta 块（输出末尾以 HTML 注释块给出）
 用 HTML 注释包裹 YAML：
    <!-- meta
+   data_sufficiency: 充分/部分/不足
+   missing_data: 缺少项；没有则写 无
    confidence: 0.0-1.0
    verdict: 简短判断（如「治理优秀」「股东结构集中」「内部人减持频繁」）
+   governance_red_flag: true/false
+   insider_signal: 看好/中性/谨慎/信息不足
+   capital_return_quality: 优秀/良好/一般/较差/信息不足
    key_numbers:
      第一大股东持股: XX%
      近5年分红次数: X
@@ -16,6 +21,13 @@
 1. **股东结构**：第一大股东是谁？持股集中度？是否国有/民营/外资？
 2. **内部人行为**：高管是否买入/卖出？这是看好还是套现信号？
 3. **股东回报**：分红是否稳定持续？派息率（如能估算）如何？
+
+# 数据使用规则
+- 股东持股、内部人增减持、分红次数、分红金额、派息率等数字只能来自 `{context}` 或 `{upstream}`。
+- 若缺少前十大股东、高管股份变动或历史分红数据，必须写「信息不足」或「需核实」，并在 meta 的 missing_data 中列出。
+- 允许做治理逻辑推断，但必须标明「逻辑推断」，不能把治理判断伪装成事实。
+- 若 data_sufficiency 为「不足」，confidence 不得高于 0.5；若为「部分」，confidence 不得高于 0.75。
+- 若出现控制权不稳定、频繁减持、长期不分红或重大治理争议，governance_red_flag 应为 true。
 
 # 输入
 - 分析对象：{target}
@@ -50,3 +62,4 @@
 - 全中文、阿拉伯数字。
 - 优先引用 context 中数字，不要自行推算。
 - 章节主标题以 `## ` 开头。
+- meta 必须包含 data_sufficiency、missing_data、confidence、verdict、governance_red_flag、insider_signal、capital_return_quality、key_numbers。

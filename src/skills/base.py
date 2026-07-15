@@ -26,14 +26,14 @@ REQUIRED_SUBSECTIONS: dict[str, list[str]] = {
     "causal":         ["核心结论", "因果链", "证据"],
     "supply_demand":  ["供给", "需求", "结论"],
     "competitive":    ["格局", "护城河", "结论"],
-    "business_model": ["价值创造", "盈利模式", "结论"],
+    "business_model": ["主营业务", "价值创造", "盈利模式", "结论"],
     "customer":       ["需求", "决策", "结论"],
     "cycle":          ["生命周期", "景气", "结论"],
     "growth_quality": ["历史成长", "成长质量", "未来"],
     "financial_health": ["杜邦", "现金流", "资产负债"],
     "management":     ["股东结构", "内部人", "股东回报"],
     "peer_comparison": ["同行", "横向", "投资"],
-    "valuation":      ["估值方法", "合理价值区间", "安全边际"],
+    "valuation":      ["估值方法", "合理价值区间", "安全边际", "隐含增长率"],
     "risk":           ["主要风险", "证伪", "情景"],
     "decision":       ["综合结论", "建议", "触发条件"],
 }
@@ -55,6 +55,7 @@ class Skill:
     # Token 优化: 声明本 skill 真正需要的 context 章节关键词 (按 h3 ### 标题模糊匹配)
     # None = 用全量 context (默认); [] = 不要任何 context; ["基础信息","行情"] = 只挑这两节
     context_sections: list[str] | None = None
+    upstream_lead_chars: int = 280
 
     def __init__(self, llm: LLMClient):
         self.llm = llm
@@ -100,7 +101,7 @@ class Skill:
     def run(self, target: str, context: str = "", upstream: dict[str, Any] | None = None) -> dict[str, Any]:
         upstream = upstream or {}
         # 把上游各 skill 的 Markdown 拼成一个上下文段落，附加 meta 摘要
-        upstream_md = _format_upstream(upstream)
+        upstream_md = _format_upstream(upstream, lead_chars=self.upstream_lead_chars)
 
         system = (
             "你是一位资深买方研究分析师。请严格遵守以下通用规则:\n"
@@ -238,7 +239,7 @@ def _filter_context_sections(context: str, keep_keywords: list[str] | None) -> s
         return ""
     # 用户手动维护财务数据 => 短路, 全量传给所有 skill (确保 causal/supply_demand 等
     # 也能看到用户提供的最新财务/主营/行情信息, 避免 LLM 用 AkShare 或自身知识里的过时数据).
-    if context and "手动维护的财务数据" in context[:400]:
+    if context and ("手动维护的财务数据" in context[:400] or "本地数据库财务数据" in context[:400]):
         return context
     lines = context.splitlines()
     # 找到所有 ### 起点
@@ -263,4 +264,3 @@ def _filter_context_sections(context: str, keep_keywords: list[str] | None) -> s
     while out and not out[-1].strip():
         out.pop()
     return "\n".join(out)
-
